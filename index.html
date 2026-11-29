@@ -1,0 +1,2646 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>TRPG 전투판</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+/* layout: 상단 바 / 빈 공간(배경 꾸미기) · 격자판 · 우 패널(캐릭터·GM 패널 + 전투 로그)
+   층: 배경색(#0E0E0E) → 꾸미기 이미지(#decor) → UI(#app, 적 체력바, 팝업) */
+:root,:root[data-theme="light"]{
+  --bg:#0E0E0E; --panel:#000; --sunk:#000;
+  --fg:#FEB530; --muted:#bf8a2b; --bright:#ffd98f;
+  --line:#6b4c15; --edge:#a97a22; --grid-bg:#000;
+  --accent:#FEB530; --accent-soft:#FEB53024; --on-accent:#000;
+  --hp:#c52b2b; --atf:#ee8a0c; --track:#2b1f08;
+  --pc:#4fb3ff; --enemy:#ff5a4d; --cover:#a97a22; --ok:#4fdc86; --bad:#ff5a4d; --mp:#a97a22; --ap:#FEB530;
+  --body:"IBM Plex Sans KR",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+  --fx:.7; color-scheme:dark; scrollbar-color:var(--edge) #000; accent-color:#FEB530;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--body)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--edge);border-radius:2px;padding:4px 10px;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--accent);background:var(--accent-soft)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+button.primary:hover:not(:disabled){background:var(--bright);border-color:var(--bright)}
+button.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 60%,#000)}
+button.danger:hover:not(:disabled){border-color:var(--bad);background:color-mix(in srgb,var(--bad) 18%,#000)}
+button[aria-pressed="true"],button[aria-pressed="true"]:hover:not(:disabled){background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input,select,textarea{background:var(--sunk);border:1px solid var(--edge);border-radius:2px;padding:4px 7px;min-width:0;width:100%}
+input[type=checkbox]{width:auto;margin:0;appearance:none;flex:none;width:15px;height:15px;border:1px solid var(--edge);background:#000;display:inline-grid;place-content:center;cursor:pointer}
+input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent)}
+input[type=checkbox]:checked::after{content:"";width:4px;height:8px;border:solid #000;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+input[type=file]::file-selector-button{font:inherit;color:var(--fg);background:#000;border:1px solid var(--edge);border-radius:2px;padding:1px 8px;margin-right:8px;cursor:pointer}
+input[type=range]{border:0;padding:0}
+option{background:#000;color:var(--fg)}
+::placeholder{color:var(--muted);opacity:.7}
+::selection{background:var(--accent);color:#000}
+h1,h2,h3{margin:0;line-height:1.3}
+h2{font-size:13px;color:var(--fg);font-weight:700;letter-spacing:.04em}
+h3{font-size:15px}
+#app{height:100%;display:flex;flex-direction:column;gap:8px;padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px))}
+header{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+header h1{font-size:17px}
+#roundLabel{font-family:var(--mono);color:var(--accent);font-weight:600}
+#viewers{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto;align-items:center}
+#viewers span{color:var(--muted);font-size:12px;margin-right:4px}
+main{flex:1;min-height:0;display:grid;grid-template-columns:320px minmax(0,1fr) 320px;gap:8px}
+#center{grid-column:2}
+.panel{min-width:0;min-height:0;display:flex;flex-direction:column}
+.scroll{overflow:auto;padding:12px;display:flex;flex-direction:column;gap:12px;min-height:0;flex:1}
+.scroll>*{flex-shrink:0}
+.head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line)}
+#right{gap:8px}
+#sideBox{flex:3}
+#logBox{flex:2;min-height:130px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#center>.head{border:0;justify-content:flex-end}
+#log{font:12px/1.6 var(--mono);gap:8px}
+#log div{white-space:pre-wrap;overflow-wrap:anywhere}
+#log>hr{flex:none;width:100%;height:0;margin:0;border:0;border-top:1px solid var(--line)}
+#log .log-head{color:var(--bright);font-weight:600}
+#log .log-sys{color:var(--muted)}
+#log .log-turn{background:var(--accent);color:#000;font-weight:700;padding:2px 8px;text-shadow:none}
+#log table{width:100%;border-collapse:collapse;margin:3px 0 4px}
+#log th,#log td{border:1px solid var(--line);padding:1px 8px;text-align:left}
+#log th{width:6.5em;white-space:nowrap;font-weight:400;color:var(--muted)}
+#log td{font-weight:700}
+#log td.log-ok{background:var(--accent);color:#000;text-shadow:none}
+#log td.log-fail{background:#000;color:var(--accent)}
+#log td[title]{cursor:help}
+#log .log-tip{border-bottom:1px dotted currentColor}
+#log button.log-coord{display:inline;background:none;border:0;border-radius:0;padding:0;box-shadow:none;font:inherit;color:var(--bright);text-decoration:none;cursor:pointer}
+#log button.log-coord:hover{background:var(--accent);color:#000;text-shadow:none}
+.tabs{display:flex;gap:4px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.tabs button{flex:1}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label.f{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted);min-width:0}
+label.f>input,label.f>select,label.f>textarea{color:var(--fg);font-size:14px}
+label.c{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+label.c input{margin-top:4px}
+.muted{color:var(--muted);font-size:12px}
+.block{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px}
+.who{display:flex;gap:10px;align-items:center;min-width:0}
+.who h3{overflow-wrap:anywhere}
+.pic{width:76px;height:76px;border-radius:2px;object-fit:cover;flex:none;display:grid;place-items:center;font-size:28px;font-weight:700;color:var(--pc);background:#000;border:2px solid var(--pc)}
+.pic.sm{width:32px;height:32px;font-size:14px;border-radius:2px}
+.pic.enemy{color:var(--enemy);border-color:var(--enemy)} .pic.cover{color:var(--fg);border-color:var(--cover)}
+.tag{font-size:11px;border:1px solid currentColor;border-radius:4px;padding:0 5px;color:var(--pc);white-space:nowrap}
+.tag.enemy{color:var(--enemy)} .tag.cover{color:var(--cover)} .tag.down{color:var(--bad)} .tag.ready{color:var(--accent);background:var(--accent-soft);font-weight:700;white-space:normal;word-break:keep-all}
+.bar{display:grid;grid-template-columns:62px 1fr auto;gap:8px;align-items:center;font-size:12px}
+.bar i{display:block;height:7px;background:var(--track);border-radius:1px;overflow:hidden}
+.bar i::after{content:"";display:block;height:100%;width:var(--v);background:var(--c)}
+.bar b{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.vital{display:grid;grid-template-columns:62px 1fr;gap:8px;align-items:center;font-size:12px}
+.gauge{position:relative;height:24px;border-radius:2px;box-shadow:0 0 0 1px var(--line);background:var(--track);overflow:hidden}
+.gauge i{position:absolute;top:0;bottom:0}
+.gauge .g-hp{left:0;width:var(--h);background:var(--hp)}
+.gauge .g-atf{left:var(--h);width:var(--a);background:linear-gradient(#ffffff73,#ffffff1a 45%,#0000 55%,#0000001f),var(--atf);box-shadow:inset 0 0 0 1.5px #ffd596;border-radius:0 2px 2px 0}
+.gauge b{position:absolute;inset:0;display:grid;place-items:center;font:600 13px/1 var(--mono);color:#fff;text-shadow:0 0 2px #000,0 0 3px #000,0 1px 2px #000;white-space:nowrap}
+.who>.info{flex:1;min-width:0}
+.ap{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--muted);font-weight:700}
+.ap b{width:56px;height:56px;border-radius:50%;border:3px solid var(--ap);background:var(--accent-soft);color:var(--fg);display:grid;place-items:center;font:600 16px/1 var(--mono);font-variant-numeric:tabular-nums}
+.ap.empty b{border-color:var(--line);background:var(--sunk);color:var(--muted)}
+.alert{border:1px solid var(--bad);color:var(--bad);border-radius:2px;padding:7px 10px;font-weight:700}
+dl{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:0}
+dl div{background:var(--sunk);border:1px solid var(--line);border-radius:2px;padding:4px 8px;min-width:0}
+dt{font-size:11px;color:var(--muted)} dd{margin:0;font-weight:700;overflow-wrap:anywhere}
+.item{display:flex;align-items:center;gap:8px;min-width:0}
+.item .name{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.3}
+.skill{border:1px solid var(--line);border-radius:2px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.skill .meta{font-size:12px;color:var(--muted)}
+.skill .top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.skill .top b{min-width:0;overflow-wrap:anywhere;padding-top:4px}
+.skill .top button{flex:none}
+.skill .aim{text-align:right;font-weight:700}
+.skill .desc,.skill .reason{word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}
+#center{overflow:hidden}
+#board{flex:1;min-height:0;overflow:auto;padding:12px;display:flex}
+#grid{position:relative;margin:auto;flex:none;background-color:var(--grid-bg);
+  background-image:var(--map,none);background-size:100% 100%;isolation:isolate;user-select:none;-webkit-user-select:none}
+#grid::before{content:"";position:absolute;inset:-6px;pointer-events:none;mix-blend-mode:screen;
+  --core:rgb(254 181 48 / calc(.38 + .57*var(--fx)));--halo:rgb(255 72 0 / calc(.75*var(--fx)));--faint:rgb(255 24 0 / calc(.28*var(--fx)));
+  --stops:#ff180000 .5px,var(--faint) 3.5px,var(--halo) 5.25px,var(--core) 5.25px 6.75px,var(--halo) 6.75px,var(--faint) 8.5px,#ff180000 11.5px;
+  background-image:linear-gradient(to right,var(--stops)),linear-gradient(to bottom,var(--stops));
+  background-size:var(--cell) calc(100% - 10.5px),calc(100% - 10.5px) var(--cell);background-position:0 5.25px,5.25px 0;background-repeat:repeat-x,repeat-y}
+/* 엄폐물: 붉은 세로 결 타일 */
+.cover-tile{position:absolute;pointer-events:none;mix-blend-mode:screen;--ca:calc(40% + 42%*var(--fx));
+  background:repeating-linear-gradient(90deg,#0000 0 2px,rgb(0 0 0 / calc(.38*var(--fx))) 2px 3px),color-mix(in srgb,var(--cc) var(--ca),transparent);
+  box-shadow:inset 0 0 10px rgb(255 70 0 / calc(.4*var(--fx)))}
+.cover-tile.solid{--ca:97%;
+  background:repeating-linear-gradient(90deg,#0000 0 2px,rgb(0 0 0 / calc(.12*var(--fx))) 2px 3px),color-mix(in srgb,var(--cc) var(--ca),transparent);
+  box-shadow:inset 0 0 10px rgb(255 255 255 / calc(.14*var(--fx)))}
+.swatches{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.swatches button i{display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;border:1px solid #000;background:var(--cc)}
+.swatches label{display:flex;align-items:center;gap:6px}
+.swatches input[type=color]{width:44px;height:30px;padding:2px;cursor:pointer}
+.tok{position:absolute;padding:2px;cursor:pointer;z-index:2}
+.tok.movable{cursor:grab;touch-action:none}
+.tok>.face{width:100%;height:100%;border:2px solid var(--pc);border-radius:50%;overflow:hidden;background:#000;color:var(--pc);display:grid;place-items:center;font-weight:700;font-size:calc(var(--cell)*.42);position:relative}
+.tok img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.tok.enemy{z-index:1}
+.tok.enemy>.face{border-color:var(--enemy);color:var(--enemy);border-radius:6%}
+.tok.cover{z-index:0}
+.tok.cover>.face{border:2px solid transparent;border-radius:4px;color:var(--fg);font-size:12px;background:none}
+/* 이동·사거리 범위: 빗금과 바깥 테두리. 가산 합성이라 격자선이 비친다 */
+#rangeArt{position:absolute;left:0;top:0;pointer-events:none;mix-blend-mode:screen}
+#rangeArt path{fill:url(#hatch);stroke:var(--cover);stroke-width:2}
+#rangeArt .cv-bg{fill:#000}
+#rangeArt .cv-stripe{fill:color-mix(in srgb,var(--cover) 55%,#000)}
+.tok.cover .face span{background:var(--panel);border-radius:3px;padding:0 4px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tok.stacked{padding:0}
+.tok.stacked>.face{position:absolute;right:1px;bottom:1px;width:68%;height:68%;font-size:calc(var(--cell)*.3);box-shadow:0 0 0 2px var(--grid-bg)}
+.tok.stacked>.nm,.tok.stacked>.hp{display:none}
+.tok .nm{position:absolute;left:50%;top:0;transform:translateX(-50%);max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:10px;line-height:14px;padding:0 4px;border-radius:2px;background:var(--panel);border:1px solid var(--line);pointer-events:none;z-index:1}
+.tok .hp{position:absolute;left:18%;right:18%;bottom:1px;height:5px;border-radius:2px;background:var(--track);overflow:hidden;z-index:1}
+.tok .hp::before,.tok .hp::after{content:"";position:absolute;top:0;bottom:0}
+.tok .hp::before{left:0;width:var(--h);background:var(--hp)}
+.tok .hp::after{left:var(--h);width:var(--a);background:var(--atf)}
+.tok.down:not(.hit)>.face{filter:grayscale(1);opacity:.5}
+.tok.focus>.face{outline:3px solid var(--accent);outline-offset:1px}
+.tok.caster>.face{outline:3px dashed var(--accent);outline-offset:1px}
+.tok.valid>.face{box-shadow:0 0 0 3px var(--ok),0 0 12px 3px var(--ok)}
+#grid.tiny .nm{display:none}
+#grid.placing{touch-action:none;cursor:crosshair} #grid.placing .tok{cursor:crosshair}
+#preview{position:absolute;border:2px dashed var(--ok);background:color-mix(in srgb,var(--ok) 28%,transparent);z-index:5;pointer-events:none;border-radius:4px;display:grid;place-items:center}
+#preview.bad{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 28%,transparent)}
+#preview.idle{border-color:var(--accent);background:var(--accent-soft)}
+#preview span{font:600 11px/1.5 var(--mono);background:var(--panel);border-radius:3px;padding:0 3px;white-space:nowrap}
+/* 이미지를 넣은 토큰: 진영 색 배경·테두리·원형 자르기 없이 이미지 그대로. 선택 표시는 유지 */
+.tok.art>.face{background:none;border-color:transparent;overflow:visible}
+.tok.art img{object-fit:contain}
+.tok.art.stacked:not(.valid)>.face{box-shadow:none}
+img.pic{background:none;border-color:var(--line)}
+body{background-size:cover;background-position:center;background-attachment:fixed}
+body.has-bg #grid{background-color:color-mix(in srgb,var(--grid-bg) var(--po),transparent)}
+#ghost{position:absolute;border:2px dashed var(--ok);background:color-mix(in srgb,var(--ok) 22%,transparent);z-index:5;pointer-events:none;border-radius:4px}
+#ghost.bad{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 22%,transparent)}
+#action{border-top:1px solid var(--line);padding:8px 12px;display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;background:var(--accent-soft)}
+#action .msg{flex:1;min-width:180px}
+#action .why{color:var(--bad);font-size:12px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--panel);padding:8px 14px;border-radius:2px;z-index:20;max-width:calc(100% - 32px)}
+dialog{background:var(--panel);color:var(--fg);border:1px solid var(--accent);border-radius:2px;box-shadow:0 0 24px #FEB53040;padding:0;width:min(460px,calc(100% - 32px));max-height:calc(100% - 32px)}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:#000c}
+.foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+#dlgErr{color:var(--bad);margin-right:auto;align-self:center;font-size:12px}
+@media (max-width:1000px){
+  html,body{height:auto}
+  #app{height:auto}
+  main{grid-template-columns:minmax(0,1fr)}
+  #center{order:-1;height:75vh}
+  #center{grid-column:1}
+  #sideBox,#sideBox.sheet{flex:none;height:70vh;min-height:0} #logBox,#sideBox.sheet~#logBox{flex:none;height:320px}
+}
+/* ───────── 발광·질감 효과 (세기: --fx 0~1) ───────── */
+body,header,.panel,dialog,#pop{text-shadow:0 0 1px rgb(255 48 0 / calc(.95*var(--fx))),0 0 7px rgb(255 56 0 / calc(.7*var(--fx)))}
+button,input,select,textarea{text-shadow:inherit}
+.muted,.skill .meta,label.f,dt,#log,#viewers span,.tok .nm{text-shadow:0 0 1px rgb(255 48 0 / calc(.7*var(--fx))),0 0 5px rgb(255 56 0 / calc(.4*var(--fx)))}
+button.primary,button[aria-pressed="true"],#toast{text-shadow:none}
+.pic,.tok>.face{text-shadow:0 0 calc(9px*var(--fx)) currentColor}
+dialog{border-color:color-mix(in srgb,#ff6a10 calc(var(--fx)*55%),var(--line))}
+button:not(:disabled){box-shadow:0 0 6px rgb(255 72 0 / calc(.4*var(--fx))),inset 0 0 6px rgb(255 72 0 / calc(.22*var(--fx)))}
+button.primary:not(:disabled),button[aria-pressed="true"]:not(:disabled){box-shadow:0 0 11px rgb(255 96 0 / calc(.85*var(--fx)))}
+input:not([type=range]),select,textarea{box-shadow:inset 0 0 7px rgb(255 72 0 / calc(.22*var(--fx)))}
+.skill,dl div{box-shadow:inset 0 0 12px rgb(255 62 0 / calc(.14*var(--fx)))}
+dialog{box-shadow:0 0 24px rgb(255 96 0 / calc(.15 + .4*var(--fx)));}
+.ap:not(.empty) b{box-shadow:0 0 10px rgb(255 82 0 / calc(.8*var(--fx))),inset 0 0 10px rgb(255 82 0 / calc(.45*var(--fx)))}
+.gauge{box-shadow:0 0 0 1px var(--line),0 0 9px rgb(255 72 0 / calc(.65*var(--fx)))}
+.tok:not(.art):not(.stacked):not(.valid):not(.cover)>.face{box-shadow:0 0 calc(9px*var(--fx)) var(--pc),inset 0 0 calc(11px*var(--fx)) color-mix(in srgb,var(--pc) 60%,#0000)}
+.tok.enemy:not(.art):not(.stacked):not(.valid)>.face{box-shadow:0 0 calc(10px*var(--fx)) var(--enemy),inset 0 0 calc(14px*var(--fx)) color-mix(in srgb,var(--enemy) 60%,#0000)}
+.tok .hp{box-shadow:0 0 calc(5px*var(--fx)) #ff5a00}
+#rangeArt{filter:drop-shadow(0 0 calc(4px*var(--fx)) #ff5000)}
+#preview,#ghost{box-shadow:0 0 calc(12px*var(--fx)) var(--ok),inset 0 0 calc(12px*var(--fx)) var(--ok)}
+#preview.bad,#ghost.bad{box-shadow:0 0 calc(12px*var(--fx)) var(--bad),inset 0 0 calc(12px*var(--fx)) var(--bad)}
+#preview.idle{box-shadow:0 0 calc(12px*var(--fx)) #ff6a00,inset 0 0 calc(12px*var(--fx)) #ff6a00}
+/* 입자 노이즈 + 가는 세로 결. 영역마다 세기가 달라 영역별로 얹는다. 클릭에는 영향이 없다 */
+/* 패널 단위로 얹으면 꾸미기 이미지 위에 네모난 경계가 보이므로 격자판·스킬 카드·창에만 얹는다 */
+.skill.card{position:relative;isolation:isolate}
+#grid::after,.skill.card::after,#pop::after,dialog::after,body::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:30;opacity:var(--fx);
+  background-image:var(--noise,linear-gradient(#0000,#0000)),repeating-linear-gradient(90deg,rgb(255 255 255 / .022) 0 1px,#0000 1px 2px,rgb(0 0 0 / .22) 2px 3px)}
+body::before{position:fixed;z-index:-1}   /* 패널 사이의 바탕 */
+/* ───────── 캐릭터 스킬 박스: 테마색 바탕에 검은 글자, 사용 불가는 어두운 테마색 ───────── */
+.skill.card{background:var(--accent);border-color:var(--accent);color:#000;text-shadow:none;box-shadow:0 0 9px rgb(255 96 0 / calc(.55*var(--fx)))}
+.skill.card .meta{color:#000;text-shadow:none}
+.skill.card.off{background:#9a6b18;border-color:#9a6b18;box-shadow:none}
+.skill.card.armed{border-color:#fff;box-shadow:0 0 0 1px #fff,0 0 14px rgb(255 110 0 / calc(.4 + .5*var(--fx)))}
+.skill.card:not(.off).armed{background:var(--bright)}
+.skill.card .reason{font-size:12px;font-style:italic;color:#fff}
+.skill.card button:not(:disabled){background:#000;border-color:#000;color:var(--accent);font-weight:700;box-shadow:none;text-shadow:none}
+.skill.card button:hover:not(:disabled){background:#2b1f08;border-color:#000}
+.skill.card button:disabled{background:none;border-color:#000;color:#000;text-shadow:none;opacity:.6}
+.skill.card button:focus-visible{outline-color:#fff}
+/* ───────── 피해·회복 숫자(피해는 테마색, 회복은 흰색)와 체력바 변화 ───────── */
+.float{position:absolute;z-index:6;display:flex;justify-content:center;align-items:flex-start;pointer-events:none}
+.float b{position:relative;top:calc(var(--cell)*-.38);white-space:nowrap;font-style:italic;font-weight:700;font-size:max(17px,calc(var(--cell)*.46));line-height:1.1;color:var(--accent);
+  text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 2px 6px #000,0 0 10px rgb(255 72 0 / .8)}
+.float.top b{top:calc(var(--cell)*.34)}
+.float.up b{color:#fff;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 2px 6px #000,0 0 10px rgb(255 255 255 / .55)}
+.ping{position:absolute;z-index:7;pointer-events:none;border:3px solid #fff;background:rgb(254 181 48 / .75);box-shadow:0 0 14px 3px var(--accent),inset 0 0 10px #fff}
+.tok .hp.changing{height:8px}
+.tok .hp.changing::before,.tok .hp.changing::after{content:none}
+.tok .hp i{position:absolute;top:0;bottom:0}
+/* ───────── 피격 깜빡임: 이미지 토큰은 이미지 모양(마스크), 나머지는 토큰 바탕 ───────── */
+.hit-flash{position:absolute;inset:-2px;border-radius:inherit;background:var(--accent);opacity:0;pointer-events:none}
+.tok.hit:not(.art)>.face{overflow:visible}
+.tok.art .hit-flash{inset:0;border-radius:0;-webkit-mask-size:contain;mask-size:contain;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+/* ───────── 스킬 사용 컷인: 어두운 화면 위에 스탠딩, 그 앞에 스킬 이름과 결과 ───────── */
+dialog#cut,dialog#layout{position:fixed;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;padding:0;border:0;background:none;box-shadow:none;overflow:hidden}
+dialog#cut[open],dialog#layout[open]{display:block}
+dialog#cut::after,dialog#layout::after{content:none}
+dialog#cut::backdrop,dialog#layout::backdrop{background:transparent}
+.cut-dim{position:absolute;inset:0;background:#000000c7;opacity:0}
+@supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
+  dialog#cut.blur .cut-dim,dialog#layout.blur .cut-dim{background:none;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+}
+.cut-stand{position:absolute;max-width:none;opacity:0;pointer-events:none}
+.cut-front{position:absolute;inset:0;pointer-events:none}
+.cut-name{position:absolute;width:max-content;max-width:calc(100% - 16px);margin:0;font-size:clamp(22px,1.8vw,34px);font-weight:700;line-height:1.4;text-align:center;
+  text-shadow:0 0 3px #000,0 2px 8px #000,0 0 18px rgb(255 56 0 / .85)}
+.cut-name .rest{visibility:hidden}
+.cut-result{position:absolute;display:flex;align-items:center;justify-content:center;width:max-content}
+.cut-result img{display:block;max-width:none}
+.cut-result b{font-size:clamp(48px,11vw,120px);letter-spacing:.12em;text-shadow:0 0 4px #000,0 0 24px currentColor}
+.cut-result b.fail{color:var(--bad)}
+#cutTurn{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;padding:0 16px;text-align:center;opacity:0;pointer-events:none;
+  font-size:clamp(44px,8vw,112px);font-weight:700;letter-spacing:.08em;line-height:1.2;text-shadow:0 0 4px #000,0 3px 12px #000,0 0 28px rgb(255 56 0 / .9)}
+#layout .cut-dim,#layout .cut-stand{opacity:1}
+#layout .drag{position:absolute;pointer-events:auto;cursor:move;touch-action:none;user-select:none;-webkit-user-select:none;outline:1px dashed #fffa;outline-offset:2px}
+#layout .drag.picked,#layout .drag:focus,#layout .drag.moving{outline:2px solid #fff}
+#layout.playing>*{visibility:hidden}
+.lay-stage{position:absolute;border:1px solid var(--edge);pointer-events:none}
+.lay-handle{position:absolute;z-index:1;width:24px;height:24px;border:3px solid #000;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #fff;cursor:nwse-resize;touch-action:none}
+.lay-size{width:min(240px,100%)}
+#layout .drag *{pointer-events:none}
+.lay-bar{position:absolute;z-index:2;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);max-height:60%;overflow:auto;
+  display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-end;gap:8px 12px;padding:10px 12px;background:var(--panel);border:1px solid var(--edge)}
+.lay-bar.low{top:auto;bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+.lay-bar p{margin:0;width:100%;text-align:center}
+.lay-bar .row{justify-content:center}
+/* ───────── 층 나누기 ───────── */
+#decor{position:fixed;inset:0;z-index:0;overflow:hidden}
+#decor img{position:absolute;max-width:none;display:block;user-select:none;-webkit-user-drag:none}
+#app{position:relative;z-index:1}
+/* 적 체력바: 이름 없이 게이지만. 마우스를 올리면 이름 */
+#bars{position:fixed;inset:0;z-index:2;pointer-events:none;overflow:hidden}
+.foebar{position:absolute;width:210px;transform-origin:0 0;pointer-events:auto}
+.foebar .gauge{height:18px}
+.foebar .gauge b{font-size:11px}
+.foebar.movable{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.foebar .tip{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);white-space:nowrap;background:#000;border:1px solid var(--accent);padding:1px 8px;font-size:13px;font-weight:700;visibility:hidden}
+.foebar.low .tip{bottom:auto;top:calc(100% + 6px)}
+.foebar:hover .tip,.foebar:focus-visible .tip{visibility:visible}
+/* 우측 상단: 캐릭터 정보 */
+.sheet-head h2{font-size:24px;line-height:1.3;overflow-wrap:anywhere;min-width:0}
+#sideBox.sheet{flex:1 1 0;min-height:auto}   /* 스킬이 보이는 화면: 로그를 줄이고 남는 높이를 스킬 목록에 */
+#sideBox.sheet~#logBox{flex:0 0 26%}
+.sheet-info{display:flex;flex-direction:column;gap:12px;padding:12px 12px 0;flex:none}
+.skills-head{margin:12px 12px 0;padding-top:12px;border-top:1px solid var(--line)}
+.sheet .scroll{flex:1 1 0;min-height:130px;padding-top:8px;gap:8px}
+.pics{display:flex;gap:8px;align-items:flex-end}
+.pics .ap{margin-left:auto;align-self:flex-start}
+.thin .gauge{height:13px}
+.thin .gauge b{font-size:10.5px}
+#viewers .sep{width:1px;align-self:stretch;margin:0 6px;background:var(--line)}
+/* 토큰 옆 주시 대상 팝업 */
+#pop{position:fixed;z-index:15;width:290px;max-height:calc(100vh - 16px);overflow:auto;background:#000;border:2px solid var(--accent);box-shadow:0 0 14px rgb(255 96 0 / calc(.2 + .6*var(--fx)));padding:10px;display:flex;flex-direction:column;gap:8px;isolation:isolate}
+#pop>*{flex-shrink:0}
+#pop .pic{width:64px;height:64px}
+#pop .ap b{width:50px;height:50px;font-size:15px}
+#pop .close{position:absolute;right:2px;top:2px;padding:0 5px;border:0;box-shadow:none;background:none;line-height:1.4;z-index:1}
+#pop .who{padding-right:16px}
+#pop summary{cursor:pointer;font-size:12px;color:var(--muted);font-weight:700}
+#pop details>div{margin-top:8px;display:flex;flex-direction:column;gap:8px}
+#lead{position:fixed;inset:0;width:100%;height:100%;z-index:14;pointer-events:none;filter:drop-shadow(0 0 4px #ff5000)}
+#lead polyline{fill:none;stroke:var(--accent);stroke-width:2}
+/* ───────── 배경 편집 모드: UI는 그대로 보이되 클릭은 아래의 이미지로 통과 ───────── */
+body.editing #app,body.editing #app *{pointer-events:none!important}
+body.editing #viewers button,body.editing #viewers button *{pointer-events:auto!important}
+body.editing #decor img{cursor:move;touch-action:none;outline:1px dashed #fff6}
+#selbox{position:fixed;z-index:25;border:2px solid #fff;pointer-events:none}
+#selbox i{position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid #000;box-shadow:0 0 0 1px #fff;pointer-events:auto;touch-action:none}
+#selbox i[data-c="nw"]{left:-9px;top:-9px;cursor:nwse-resize} #selbox i[data-c="ne"]{right:-9px;top:-9px;cursor:nesw-resize}
+#selbox i[data-c="sw"]{left:-9px;bottom:-9px;cursor:nesw-resize} #selbox i[data-c="se"]{right:-9px;bottom:-9px;cursor:nwse-resize}
+#editbar{position:fixed;z-index:26;left:50%;bottom:10px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);background:#000;border:1px solid var(--accent);padding:8px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
+#ctx{position:fixed;z-index:27;background:#000;border:1px solid var(--accent);display:flex;flex-direction:column;min-width:140px;padding:4px;gap:2px}
+#ctx button{border:0;box-shadow:none;text-align:left}
+</style>
+
+<div id="decor" aria-hidden="true"></div>
+<div id="app">
+  <header>
+    <h1 id="roomName"></h1>
+    <span id="roundLabel"></span>
+    <span class="muted" id="saveState"></span>
+    <nav id="viewers" aria-label="시점 전환"></nav>
+  </header>
+  <main>
+    <section class="panel" id="center">
+      <div class="head">
+        <div class="row"><button id="zoomOut" aria-label="축소">−</button><button id="zoomFit">맞춤</button><button id="zoomIn" aria-label="확대">＋</button></div>
+      </div>
+      <div id="board"><div id="grid"></div></div>
+      <div id="action" hidden></div>
+    </section>
+    <aside class="panel" id="right">
+      <div class="panel" id="sideBox"></div>
+      <div class="panel" id="logBox"><div class="head"><h2>전투 로그</h2><div class="row"><button id="clearLog">비우기</button><button id="copyLog">전체 복사</button></div></div><div class="scroll" id="log" aria-live="polite"></div></div>
+    </aside>
+  </main>
+</div>
+<div id="bars"></div>
+<svg id="lead" aria-hidden="true"><polyline points=""></polyline></svg>
+<div id="pop" role="dialog" aria-label="주시 대상" hidden></div>
+<div id="selbox" hidden><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>
+<div id="editbar" hidden></div>
+<div id="ctx" role="menu" hidden></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="dlg"><div class="head"><h3 id="dlgTitle"></h3></div><div class="scroll" id="dlgBody"></div><div class="foot"><span id="dlgErr"></span><span class="row" id="dlgBtns"></span></div></dialog>
+<dialog id="layout" aria-label="컷인 배치 편집">
+  <div class="cut-dim"></div><div class="lay-stage" hidden></div>
+  <img class="cut-stand drag" data-part="stand" tabindex="0" draggable="false" alt="캐릭터 이미지">
+  <p class="cut-name drag" data-part="name" tabindex="0">스킬 이름 미리보기</p>
+  <div class="cut-result drag" data-part="result" tabindex="0" role="img" aria-label="결과 APNG"></div>
+  <div class="lay-handle" aria-hidden="true" title="끌어서 크기 조절"></div>
+  <div class="lay-bar"></div>
+</dialog>
+<dialog id="cut" aria-label="전투 연출">
+  <div class="cut-dim"></div><img class="cut-stand" alt="">
+  <div class="cut-front"><p class="cut-name" role="status"></p><div class="cut-result"></div></div>
+  <p id="cutTurn" role="status" hidden></p>
+</dialog>
+
+<div id="gate"><div>
+  <h2>TRPG 전투판 입장</h2>
+  <p class="muted">GM이 알려준 방 코드와 패스워드를 입력하세요.</p>
+  <input id="gateRoom" placeholder="방 코드 (영문 소문자·숫자)" autocomplete="off">
+  <input id="gatePw" type="password" placeholder="패스워드" autocomplete="off">
+  <button id="gateGo" class="primary" type="button">입장</button>
+  <button id="gateOff" type="button">혼자 테스트하기</button>
+  <p id="gateMsg" class="muted" role="status"></p>
+</div></div>
+<style>#gate{position:fixed;inset:0;z-index:9999;background:#000e;display:grid;place-items:center}#gate[hidden]{display:none}#gate>div{background:var(--panel);border:1px solid var(--edge);padding:20px;width:min(340px,90vw);display:flex;flex-direction:column;gap:10px}#gateMsg{min-height:1.5em;margin:0}</style>
+<script>
+"use strict";
+const KEY = "trpg-battle-v1";
+const EFFECTS = {damage:"피해 (AT필드→HP)", atfBreak:"AT필드 차감", shield:"AT필드 회복", heal:"HP 회복", mental:"SAN 피해", restore:"SAN 회복", charge:"포지트론 라이플 차징 상태 전환", none:"수치 변화 없음"};
+const TYPES = {normal:"일반", move:"이동", cover:"엄폐물 설치"};
+const JUDGES = {prof:"싱크로율 판정 (1d100 ≤ 싱크로율)", chance:"고정 확률", auto:"자동 성공"};
+const READY = {any:"상관없음", ready:"포지트론 라이플 차징 상태일 때만", notReady:"포지트론 라이플 차징 상태가 아닐 때만"};
+const JOBS = ["1호","2호","3호","4호"];
+const AREAS = {single:"1명 (직접 선택)", all:"조건에 맞는 모두", nearest:"가까운 순 N명"};
+const TARGETS = {enemy:"상대편", ally:"아군", self:"자신만", any:"모든 캐릭터"};
+const STATES = {alive:"전투 가능한 대상", down:"전투불능 대상", any:"상태 무관"};
+const SIDE = {pc:"플레이어", enemy:"적", cover:"엄폐물"};
+
+/* ───────── 데이터 ───────── */
+const uid = () => Math.random().toString(36).slice(2, 9);
+function mkChar(o){
+  const c = Object.assign({id:uid(), side:"enemy", name:"이름 없음", job:"", w:1, h:1, x:null, y:null,
+    hpMax:60, atfMax:30, mpMax:10, apMax:4, prof:50, ready:false, used:{}, profile:"", token:"", standing:""}, o);
+  c.hp ??= c.hpMax; c.atf ??= c.atfMax; c.mp ??= c.mpMax; c.ap ??= c.apMax;
+  return c;
+}
+function mkSkill(o){
+  return Object.assign({id:uid(), name:"새 스킬", type:"normal", jobs:[], ap:1, uses:0, judge:"prof", chance:60,
+    limited:true, range:1, effect:"damage", power:"1d6", target:"enemy", area:"single", count:2, shared:false, includeSelf:false, state:"alive",
+    hpCond:"none", hpValue:50, atfCond:"none", ready:"any", clearReady:false, coverW:1, coverH:1, note:""}, o);
+}
+/* 기본 스킬의 설명. 스킬 탭에서 고칠 수 있다 */
+const NOTES = {
+  "이동":"원하는 자리로 이동합니다. 한 칸 멀어질 때마다 AP가 듭니다.",
+  "엄폐물 요청":"지정한 빈 자리에 엄폐물을 배치합니다.",
+  "수복":"자신의 AT필드를 회복합니다.",
+  "포지트론 라이플 차징":"포지트론 라이플 차징 상태로 전환합니다.",
+  "포지트론 라이플 발사":"충전한 포지트론 라이플로 적에게 피해를 줍니다. 사용 후 차징 상태가 해제됩니다.",
+  "AT 필드 중화탄 발사":"적의 AT필드를 차감합니다. HP에는 영향이 없습니다.",
+  "개틀링 건 발사":"개틀링 건으로 적에게 피해를 줍니다.",
+  "프로그레시브 나이프":"나이프로 적에게 피해를 줍니다.",
+  "팔레트 라이플 사격":"팔레트 라이플로 적에게 피해를 줍니다.",
+  "AT 필드 중화":"적의 AT필드를 차감합니다. HP에는 영향이 없습니다.",
+  "근접 타격":"가까운 상대에게 피해를 줍니다.",
+  "광선":"광선으로 상대에게 피해를 줍니다."
+};
+const withNote = s => s.note || !Object.hasOwn(NOTES, s.name) ? s : {...s, note:NOTES[s.name]};
+function playerSkills(){
+  const self = {target:"self", includeSelf:true, limited:false};
+  return [
+    mkSkill({id:"move",name:"이동",type:"move",jobs:[...JOBS],ap:1,judge:"auto",effect:"none"}),
+    mkSkill({id:"cover",name:"엄폐물 요청",type:"cover",jobs:[...JOBS],ap:1,uses:1,judge:"auto",effect:"none"}),
+    mkSkill({id:"repair",name:"수복",jobs:[...JOBS],ap:1,...self,effect:"shield",power:"10+3d6",atfCond:"notFull"}),
+    mkSkill({id:"charge",name:"포지트론 라이플 차징",jobs:["1호"],ap:3,...self,judge:"auto",effect:"charge",ready:"notReady"}),
+    mkSkill({id:"positron",name:"포지트론 라이플 발사",jobs:["1호"],ap:3,limited:false,power:"60+2d20",ready:"ready",clearReady:true}),
+    mkSkill({id:"neutral-shot",name:"AT 필드 중화탄 발사",jobs:["1호"],ap:3,limited:false,effect:"atfBreak",power:"10+1d20"}),
+    mkSkill({id:"gatling",name:"개틀링 건 발사",jobs:["2호","3호"],ap:2,range:3,power:"16+4d6"}),
+    mkSkill({id:"knife",name:"프로그레시브 나이프",jobs:["2호","4호"],ap:3,range:1,power:"35+2d10"}),
+    mkSkill({id:"palette",name:"팔레트 라이플 사격",jobs:[...JOBS],ap:3,range:2,power:"25+3d6"}),
+    mkSkill({id:"neutralize",name:"AT 필드 중화",jobs:[...JOBS],ap:3,range:1,effect:"atfBreak",power:"30+1d20"})
+  ].map(withNote);
+}
+const COVER_RED = "#d61600";   // 새 엄폐물과 스킬로 놓는 엄폐물의 기본색
+const COVER_COLORS = {[COVER_RED]:"붉은색 (기본)", "#ffb62e":"밝은 주황"};
+const hexColor = v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : COVER_RED;
+const PRESET = 1;   // 기본 수치를 바꾸면 올린다: 저장돼 있던 데이터에도 한 번 적용
+function sample(){
+  const pc = (n, name, prof, ap, x, y) => mkChar({id:"p"+n,side:"pc",name,job:n+"호",x,y,hpMax:100,atfMax:100,mpMax:20,apMax:ap,prof});
+  return {
+    v:2, preset:PRESET, noted:true,
+    room:{name:"예시 전투", cols:12, rows:10, diag:"one", showEnemy:true, enemyOverlap:false, round:1, panelOpacity:80, fx:70, fxGrid:70, cutin:true, cutScale:100, cutSpeed:100, cutBlur:true, standEarly:false, cutManual:false, cutPos:null, decor:[]},
+    chars:[
+      pc(1,"아린",90,3,2,6), pc(2,"벨",80,4,1,8), pc(3,"카이",70,5,4,8), pc(4,"다온",60,6,3,9),
+      mkChar({id:"e1",name:"표적",job:"대형",w:2,h:3,x:7,y:1,hpMax:150,atfMax:150,apMax:4,prof:100})
+    ],
+    covers:[{id:"c1",name:"바위",w:2,h:1,x:5,y:4,color:COVER_RED},{id:"c2",name:"상자",w:1,h:1,x:2,y:3,color:COVER_RED}],
+    skills:[
+      ...playerSkills(),
+      withNote(mkSkill({name:"근접 타격",jobs:["소형","대형"],ap:2,range:1,power:"15+2d6"})),
+      withNote(mkSkill({name:"광선",jobs:["대형"],ap:3,range:6,power:"25+2d10"}))
+    ],
+    log:[{kind:"sys",text:"예시 데이터로 시작했습니다."}]
+  };
+}
+/* 저장돼 있던 데이터에 기본 수치를 적용한다. 이름·이미지·엄폐물은 그대로 두고, 남는 적은 지우지 않고 격자판에서만 뺀다 */
+function applyPreset(d){
+  const base = sample(), keys = ["hpMax","hp","atfMax","atf","apMax","ap","prof"];
+  const copy = (to, from, list) => list.forEach(k => to[k] = from[k]);
+  base.chars.filter(b => b.side === "pc").forEach(b => copy(d.chars.find(c => c.id === b.id), b, keys));
+  const std = base.chars.find(c => c.side === "enemy"), enemies = d.chars.filter(c => c.side === "enemy");
+  let foe = enemies.find(e => e.x !== null && e.token) || enemies.find(e => e.id === "e2") || enemies[0];
+  if (!foe) d.chars.push(foe = {...std, id:uid(), x:null, y:null});
+  const spots = [[foe.x, foe.y], [std.x, std.y]];
+  copy(foe, std, [...keys, "w", "h"]);
+  enemies.forEach(e => e.x = e.y = null); foe.x = foe.y = null;
+  const prev = S; S = d;
+  const spot = spots.find(([x,y]) => x !== null && !placeError(foe,x,y));
+  Object.assign(foe, spot ? {x:spot[0], y:spot[1]} : freeSpot(foe));
+  S = prev;
+  d.skills.forEach(k => { if (k.judge === "chance" && ((k.name === "근접 타격" && k.chance === 60) || (k.name === "광선" && k.chance === 50))) k.judge = "prof"; });
+  d.log.push({kind:"sys", text:"플레이어와 적의 기본 수치를 새 설정으로 바꿨습니다."});
+  return d;
+}
+
+/* 저장·불러오기: 외부에서 온 값은 모두 여기서 형식을 맞춘다 */
+const int = (v, d, lo=0, hi=9999) => { const n = Math.round(Number(v)); return v === "" || v === null || !Number.isFinite(n) ? d : Math.min(hi, Math.max(lo, n)); };
+const str = (v, d="") => typeof v === "string" ? v : d;
+/* 직접 배치: 기준 화면 크기(base), 요소별 중심 위치(비율 0~1)와 크기(%) */
+const PART_RANGE = {stand:[10,300], name:[50,400], result:[10,300]};
+function cutPos(v){
+  const keys = Object.keys(PART_RANGE), pair = a => Array.isArray(a) && a.length === 2 && a.every(Number.isFinite);
+  if (!v || !pair(v.base) || !keys.every(k => pair(v[k]))) return null;
+  return {...Object.fromEntries(keys.map(k => [k, v[k].map(n => Math.min(1, Math.max(0, n)))])),
+    size:Object.fromEntries(keys.map(k => [k, int(v.size?.[k], 100, ...PART_RANGE[k])])), base:v.base.map(n => int(n, 1000, 200, 10000))};
+}
+const img = v => typeof v === "string" && v.startsWith("data:image/") ? v : "";
+/* 꾸미기 이미지와 적 체력바의 위치는 기준 화면(STAGE)의 좌표로 저장한다 */
+const barPos = v => v && Number.isFinite(v.x) && Number.isFinite(v.y) ? {x:int(v.x,0,-4000,8000), y:int(v.y,0,-4000,8000)} : null;
+const decorList = v => (Array.isArray(v) ? v : []).filter(d => d && /^[\w-]+$/.test(d.id))
+  .map(d => ({id:d.id, x:int(d.x,0,-8000,8000), y:int(d.y,0,-8000,8000), w:int(d.w,200,10,8000), h:int(d.h,200,10,8000)}));
+const pick = (v, o, d) => Object.hasOwn(o, v) ? v : d;
+function normalize(raw){
+  if (!raw || typeof raw !== "object" || !raw.room || !Array.isArray(raw.chars) || !Array.isArray(raw.skills)) throw new Error("형식이 맞지 않는 데이터입니다.");
+  const r = raw.room, base = sample(), old = raw.v !== 2;
+  const room = {name:str(r.name,"전투"), cols:int(r.cols,12,4,40), rows:int(r.rows,10,4,40), diag:r.diag==="two"?"two":"one",
+    showEnemy:!!r.showEnemy, enemyOverlap:!!r.enemyOverlap, round:int(r.round,1,1), panelOpacity:int(r.panelOpacity,80,30,100), fx:int(r.fx,70,0,100), fxGrid:int(r.fxGrid,int(r.fx,70,0,100),0,100), cutin:r.cutin !== false, cutScale:int(r.cutScale,100,10,300), cutSpeed:int(r.cutSpeed,100,50,300), cutBlur:r.cutBlur !== false, standEarly:!!r.standEarly, cutManual:!!r.cutManual, cutPos:cutPos(r.cutPos), decor:decorList(r.decor)};
+  const seen = new Set();
+  const newId = v => { let id = str(v) || uid(); while (seen.has(id)) id = uid(); seen.add(id); return id; };
+  const pos = o => ({x:o.x===null||o.x===undefined?null:int(o.x,0,0,39), y:o.y===null||o.y===undefined?null:int(o.y,0,0,39), w:int(o.w,1,1,10), h:int(o.h,1,1,10)});
+  const oldPcJobs = new Set(raw.chars.filter(c => c && c.side==="pc").map(c => c.job));
+  const chars = raw.chars.filter(Boolean).map(c => {
+    const def = base.chars.find(b => b.id === c.id);
+    const hpMax = int(c.hpMax,60,1), mpMax = int(c.mpMax,10), apMax = int(c.apMax,4,0,99), atfMax = int(c.atfMax, def?.atfMax ?? 0);
+    const used = {}; for (const [k,v] of Object.entries(c.used || {})) used[k] = int(v,0,0,99);
+    return {id:newId(c.id), side:c.side==="pc"?"pc":"enemy", name:str(c.name,"이름 없음"), job:str(c.job), ...pos(c),
+      hpMax, hp:int(c.hp,hpMax,0,hpMax), atfMax, atf:int(c.atf,atfMax,0,atfMax), mpMax, mp:int(c.mp,mpMax,0,mpMax), apMax, ap:int(c.ap,apMax,0,99),
+      prof:old && def?.side==="pc" ? def.prof : int(c.prof,50,0,100), ready:!!c.ready, used, profile:img(c.profile), token:img(c.token), standing:/^file:[\w-]+$/.test(c.standing) ? c.standing : img(c.standing), bar:barPos(c.bar)};
+  });
+  ["p1","p2","p3","p4"].forEach((id,i) => {
+    let c = chars.find(c => c.id === id);
+    if (!c) chars.push(c = {...base.chars.find(c => c.id === id), x:null, y:null});
+    c.side = "pc"; if (old) c.job = JOBS[i];
+  });
+  chars.forEach(c => { if (!/^p[1-4]$/.test(c.id)) c.side = "enemy"; });
+  const covers = (Array.isArray(raw.covers)?raw.covers:[]).filter(Boolean).map(c => ({id:newId(c.id), name:str(c.name,"엄폐물"), requested:!!c.requested, hideName:!!c.hideName, color:hexColor(c.color), ...pos(c)}));
+  /* 이전 규칙의 데이터: 플레이어 스킬은 새 목록으로 바꾸고 적 전용 스킬은 고정 확률로 유지한다 */
+  let list = raw.skills.filter(Boolean);
+  if (old) list = [...playerSkills(), ...list.filter(s => Array.isArray(s.jobs) && s.jobs.length && !s.jobs.some(j => oldPcJobs.has(j))).map(s => ({...s, judge:"chance"}))];
+  const skills = list.map(s => ({id:str(s.id)||uid(), name:str(s.name,"스킬"), type:pick(s.type,TYPES,"normal"),
+    jobs:(Array.isArray(s.jobs)?s.jobs:[]).map(j=>str(j)).filter(Boolean), ap:int(s.ap,1,0,99), uses:int(s.uses,0,0,99),
+    judge:pick(s.judge,JUDGES,"prof"), chance:int(s.chance,60,0,100), limited:!!s.limited, range:int(s.range,1,0,99),
+    effect:pick(s.effect,EFFECTS,"damage"), power:parsePower(str(s.power))?str(s.power):"0",
+    target:pick(s.target,TARGETS,"enemy"), area:pick(s.area,AREAS,"single"), count:int(s.count,2,1,99), shared:!!s.shared, includeSelf:!!s.includeSelf, state:pick(s.state,STATES,"alive"),
+    hpCond:s.hpCond==="lte"||s.hpCond==="gte"?s.hpCond:"none", hpValue:int(s.hpValue,50,0,100),
+    atfCond:s.atfCond==="notFull"?"notFull":"none", ready:pick(s.ready,READY,"any"), clearReady:!!s.clearReady,
+    coverW:int(s.coverW,1,1,10), coverH:int(s.coverH,1,1,10), note:str(s.note)})).map(s => raw.noted ? s : withNote(s));
+  const num100 = v => v === null || v === undefined ? null : int(v,0,0,100);
+  const logPart = b => typeof b === "string" ? b : b && typeof b === "object" ? {roll:num100(b.roll), goal:num100(b.goal), hit:!!b.hit,
+    power:b.power ? {total:int(b.power.total,0,0,999999), detail:str(b.power.detail)} : null} : "";
+  const log = (Array.isArray(raw.log)?raw.log:[]).filter(Boolean).slice(-500).map(l => ({kind:str(l.kind,"sys"), text:str(l.text), ...(Array.isArray(l.body) && {body:l.body.map(logPart)}),
+    ...(Array.isArray(l.size) && {size:[int(l.size[0],1,1,10), int(l.size[1],1,1,10)]})}));
+  if (old) log.push({kind:"sys", text:"저장된 데이터를 새 직업·스킬 규칙에 맞게 바꿨습니다."});
+  for (const e of [...chars, ...covers]) if (e.x === null || e.y === null || e.x+e.w > room.cols || e.y+e.h > room.rows) e.x = e.y = null;
+  return {v:2, preset:PRESET, noted:true, room, chars, covers, skills, log};
+}
+
+/* ───────── 규칙 (화면과 분리: 온라인 전환 때 서버로 옮길 부분) ───────── */
+const kindOf = e => e.side || "cover";
+const placed = () => [...S.chars, ...S.covers].filter(e => e.x !== null);
+const overlap = (a,b) => a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h;
+function blocks(a,b){
+  const k = [kindOf(a), kindOf(b)].sort().join("-");
+  if (k === "enemy-pc") return false;
+  if (k === "enemy-enemy") return !S.room.enemyOverlap;
+  return true; // pc-pc, cover-pc, cover-enemy, cover-cover
+}
+function placeError(e, x, y, w=e.w, h=e.h){
+  if (x < 0 || y < 0 || x+w > S.room.cols || y+h > S.room.rows) return "격자판을 벗어납니다.";
+  const me = {...e, x, y, w, h};
+  const hit = placed().find(o => o.id !== e.id && overlap(me,o) && blocks(me,o));
+  return hit ? `${hit.name}(${SIDE[kindOf(hit)]})와 겹칠 수 없습니다.` : "";
+}
+function freeSpot(e, w=e.w, h=e.h){
+  for (let y=0; y<=S.room.rows-h; y++) for (let x=0; x<=S.room.cols-w; x++) if (!placeError(e,x,y,w,h)) return {x,y};
+  return null;
+}
+/* 부피 기준 거리: 두 캐릭터가 차지한 칸 중 가장 가까운 칸끼리의 거리. 인접 = 1, 겹침 = 0 */
+function distance(a,b){
+  const dx = Math.max(0, b.x-(a.x+a.w-1), a.x-(b.x+b.w-1));
+  const dy = Math.max(0, b.y-(a.y+a.h-1), a.y-(b.y+b.h-1));
+  return S.room.diag === "two" ? dx+dy : Math.max(dx,dy);
+}
+const skillsOf = c => S.skills.filter(s => !s.jobs.length || s.jobs.includes(c.job));
+const isArea = s => s.type === "normal" && s.target !== "self" && s.area !== "single";
+const needsTarget = s => s.type === "normal" && s.target !== "self" && s.area === "single";
+const isPlacing = s => s.type !== "normal";
+const usesLeft = (c,s) => Math.max(0, s.uses - (c.used[s.id] || 0));
+function casterError(c,s){
+  if (c.x === null) return "시전자가 격자판에 없습니다.";
+  if (c.hp <= 0) return "전투불능 상태라 스킬을 사용할 수 없습니다.";
+  if (s.ready === "ready" && !c.ready) return "포지트론 라이플 차징 상태가 아닙니다.";
+  if (s.ready === "notReady" && c.ready) return "이미 포지트론 라이플 차징 상태입니다.";
+  if (s.uses && !usesLeft(c,s)) return "이번 전투의 사용 횟수를 모두 썼습니다.";
+  if (c.ap < s.ap) return `AP가 부족합니다. (남은 ${c.ap} / 필요 ${s.ap})`;
+  return "";
+}
+function targetError(c,s,t){
+  if (!t || !t.side) return "대상을 선택하세요.";
+  if (t.x === null) return "대상이 격자판에 없습니다.";
+  const self = t.id === c.id;
+  if (s.target === "self" && !self) return "자신에게만 사용할 수 있습니다.";
+  if (self && s.target !== "self" && !s.includeSelf) return "자신은 대상이 될 수 없습니다.";
+  if (s.target === "enemy" && !self && t.side === c.side) return "상대편에게만 사용할 수 있습니다.";
+  if (s.target === "ally" && t.side !== c.side) return "아군에게만 사용할 수 있습니다.";
+  if (s.state === "alive" && t.hp <= 0) return "전투불능 대상에게는 사용할 수 없습니다.";
+  if (s.state === "down" && t.hp > 0) return "전투불능 대상에게만 사용할 수 있습니다.";
+  const pct = t.hp / t.hpMax * 100;
+  if (s.hpCond === "lte" && pct > s.hpValue) return `HP ${s.hpValue}% 이하인 대상만 가능합니다.`;
+  if (s.hpCond === "gte" && pct < s.hpValue) return `HP ${s.hpValue}% 이상인 대상만 가능합니다.`;
+  if (s.atfCond === "notFull" && t.atf >= t.atfMax) return "AT필드가 가득 차 있어 사용할 수 없습니다.";
+  if (s.limited && !self && distance(c,t) > s.range) return `사거리 밖입니다. (거리 ${distance(c,t)} / 사거리 ${s.range})`;
+  return "";
+}
+/* 광역 대상: 진영·상태·사거리 조건을 모두 통과한 캐릭터를 가까운 순으로 */
+const candidates = (c,s) => S.chars.filter(t => !targetError(c,s,t)).sort((a,b) => distance(c,a) - distance(c,b));
+/* 가까운 N명에서 경계의 거리가 같으면 sure는 확정, tied 중 need명은 무작위 */
+function areaPlan(c,s){
+  const list = candidates(c,s);
+  if (s.area !== "nearest" || list.length <= s.count) return {sure:list, tied:[], need:0};
+  const edge = distance(c, list[s.count-1]);
+  if (distance(c, list[s.count]) !== edge) return {sure:list.slice(0,s.count), tied:[], need:0};
+  const sure = list.filter(t => distance(c,t) < edge);
+  return {sure, tied:list.filter(t => distance(c,t) === edge), need:s.count - sure.length};
+}
+function areaTargets(c,s){
+  const {sure, tied, need} = areaPlan(c,s), pool = [...tied];
+  const drawn = Array.from({length:need}, () => pool.splice(die(pool.length)-1, 1)[0]);
+  return [...sure, ...drawn];
+}
+/* 스킬 버튼을 누를 수 없는 이유. 본인 대상과 광역 스킬은 대상 조건까지 확인한다 */
+const blockReason = (c,s) => casterError(c,s)
+  || (s.type === "normal" && s.target === "self" ? targetError(c,s,c) : "")
+  || (isArea(s) && !candidates(c,s).length ? "조건에 맞는 대상이 없습니다." : "");
+
+/* 배치형 스킬: 이동은 상하좌우 한 칸마다 AP가 들고, 엄폐물은 위치와 관계없이 고정 AP */
+const placeCost = (c,s,p) => s.type === "move" ? (p ? s.ap * (Math.abs(p.x-c.x) + Math.abs(p.y-c.y)) : 0) : s.ap;
+const footprint = (c,s) => s.type === "move" ? c : {id:"new-cover", name:"엄폐물", w:s.coverW, h:s.coverH, x:null, y:null};
+function placementError(c,s,p){
+  const err = casterError(c,s);
+  if (err) return err;
+  if (!p || (s.type === "move" && p.x === c.x && p.y === c.y)) return "격자판에서 자리를 선택하세요.";
+  const cost = placeCost(c,s,p);
+  if (cost > c.ap) return `AP가 부족합니다. (남은 ${c.ap} / 필요 ${cost})`;
+  return placeError(footprint(c,s), p.x, p.y);
+}
+function parsePower(text){
+  const t = String(text).replace(/\s/g,"").toLowerCase();
+  if (!/^(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/.test(t)) return null;
+  const terms = t.match(/[+-]?[^+-]+/g).map(m => {
+    const sign = m[0]==="-" ? -1 : 1, body = m.replace(/^[+-]/,"");
+    if (!body.includes("d")) return {sign, flat:Number(body)};
+    const [n,f] = body.split("d"); return {sign, n:Number(n||1), f:Number(f)};
+  });
+  return terms.every(p => p.flat !== undefined ? p.flat <= 9999 : p.n >= 1 && p.n <= 100 && p.f >= 1 && p.f <= 1000) ? terms : null;
+}
+const die = f => 1 + Math.floor(Math.random()*f);
+function rollPower(text){
+  let total = 0; const parts = [];
+  (parsePower(text) || [{sign:1,flat:0}]).forEach((p,i) => {
+    let v, label;
+    if (p.flat !== undefined) { v = p.flat; label = String(v); }
+    else { const r = Array.from({length:p.n}, () => die(p.f)); v = r.reduce((a,b)=>a+b,0); label = `${p.n}d${p.f}[${r.join(",")}]`; }
+    total += p.sign*v; parts.push((p.sign<0?"-":i?"+":"") + label);
+  });
+  return {total:Math.max(0,total), detail:parts.join("")};
+}
+const secret = e => e.side === "enemy" && !S.room.showEnemy;
+const isFoe = e => e.side === "enemy";   // AP·싱크로율·SAN은 항상 비공개
+function rollJudge(c,s){
+  if (s.judge === "auto") return {hit:true, roll:null, goal:null};
+  const need = s.judge === "prof" ? c.prof : s.chance, roll = die(100);
+  /* 공개하지 않는 기준치는 기록에도 남기지 않는다 */
+  const goal = secret(c) || (isFoe(c) && s.judge === "prof") ? null : need;
+  return {hit:roll <= need, roll, goal};
+}
+/* 전투 로그의 판정 표. 자동 성공이고 위력도 없으면 표를 만들지 않는다 */
+const logTable = (judge, power) => judge.roll === null && !power ? null
+  : {roll:judge.roll, goal:judge.goal, hit:judge.hit, power:power ? {total:power.total, detail:power.detail} : null};
+const rollsPower = s => !["none","charge"].includes(s.effect);
+/* 한 대상에게 효과를 적용하고 달라진 내용을 돌려준다 */
+function applyEffect(s,t,p){
+  if (s.effect === "charge") { t.ready = true; return [`${t.name} 포지트론 라이플 차징 상태로 전환`]; }
+  if (!p) return [];
+  const out = [], before = {hp:t.hp, atf:t.atf, mp:t.mp};
+  if (s.effect === "damage") {
+    /* AT필드가 먼저 받고, 남은 만큼 HP에서 뺀다 */
+    const absorbed = Math.min(t.atf, p.total);
+    t.atf -= absorbed; t.hp = Math.max(0, t.hp - (p.total - absorbed));
+  } else {
+    const [key, sign] = {atfBreak:["atf",-1], shield:["atf",1], heal:["hp",1], mental:["mp",-1], restore:["mp",1]}[s.effect];
+    t[key] = Math.min(t[key+"Max"], Math.max(0, t[key] + sign*p.total));
+  }
+  if (!secret(t)) for (const [k, name] of [["atf","AT필드"],["hp","HP"],["mp","SAN"]])
+    if (t[k] !== before[k] && !(k === "mp" && isFoe(t))) out.push(`${t.name} ${name} ${before[k]} → ${t[k]}`);
+  if (before.hp > 0 && t.hp === 0) out.push(`${t.name} 전투불능`);
+  if (before.hp === 0 && t.hp > 0) out.push(`${t.name} 전투 복귀`);
+  return out;
+}
+/* t는 직접 고른 대상. 광역 스킬은 t 없이 부르면 대상을 자동으로 정한다 */
+function useSkillLocal(c,s,t){
+  const area = isArea(s);
+  const err = casterError(c,s) || (area ? blockReason(c,s) : targetError(c,s,t));
+  if (err) return err;
+  const targets = area ? areaTargets(c,s) : [t];
+  const body = [`${c.name} · ${s.name}`];
+  const put = (...list) => body.push(...list.filter(Boolean));
+  if (targets.some(t => t.id !== c.id)) put(`대상 → ${targets.map(t => t.name).join(", ")}`);
+  /* 광역에서 '공통'을 고르면 판정과 위력을 한 번만 굴린다 */
+  const once = !area || s.shared;
+  const common = once ? rollJudge(c,s) : null;
+  const commonPower = once && common.hit && rollsPower(s) ? rollPower(s.power) : null;
+  if (once) put(logTable(common, commonPower));
+  let anyHit = false;
+  playFx(c.id, "cast");
+  c.ap -= s.ap;
+  if (s.uses) c.used[s.id] = (c.used[s.id] || 0) + 1;
+  for (const target of targets) {
+    const judge = common || rollJudge(c,s);
+    const power = once ? commonPower : judge.hit && rollsPower(s) ? rollPower(s.power) : null;
+    if (!once) put(`▸ ${target.name}`, logTable(judge, power));
+    if (judge.hit) {
+      anyHit = true; if (HARM.includes(s.effect)) playFx(target.id, "hit", 250);
+      const before = {hp:target.hp, atf:target.atf, mp:target.mp};
+      put(...applyEffect(s,target,power));
+      playChange(target, s, before, power);
+    }
+  }
+  if (s.clearReady && c.ready) { c.ready = false; put(`${c.name} 포지트론 라이플 차징 상태 해제`); }
+  addSkillLog(body, anyHit?"ok":"miss");
+  delete UI.armed[viewer];
+  announce(c, s, anyHit);
+  commit();
+}
+/* AP를 먼저 쓰고 배치를 시도한다. 그 사이 자리가 차는 등으로 실패하면 AP를 돌려준다 */
+function applyPlacementLocal(c,s,p){
+  const cost = placeCost(c,s,p);
+  const err = casterError(c,s) || (!p || cost > c.ap ? placementError(c,s,p) : "");
+  if (err) return err;
+  c.ap -= cost;
+  const body = footprint(c,s), fail = placeError(body, p.x, p.y);
+  const head = `${c.name} · ${s.name}`;
+  if (fail) {
+    c.ap += cost;
+    addSkillLog([head, `실패: ${fail}`], "miss", [body.w, body.h]);
+    commit(); return fail;
+  }
+  const to = `(${p.x+1}, ${p.y+1})`;
+  let line;
+  if (s.type === "move") { line = `위치 (${c.x+1}, ${c.y+1}) → ${to}`; c.x = p.x; c.y = p.y; }
+  else { S.covers.push({...body, id:uid(), x:p.x, y:p.y, requested:true, hideName:true, color:COVER_RED}); line = `${to}에 엄폐물 설치`; }
+  if (s.uses) c.used[s.id] = (c.used[s.id] || 0) + 1;
+  if (s.type !== "move") playFx(c.id, "cast");
+  addSkillLog([head, line], "ok", [body.w, body.h]);
+  delete UI.armed[viewer];
+  announce(c, s, true);
+  commit();
+}
+/* 이동은 자체 이동 연출이 있어 컷인에서 제외 */
+const announce = (c, s, success) => { if (S.room.cutin && s.type !== "move") { showCut({caster:c, skill:s, success}); netCut(c, s, success); } };
+const addLog = (text, kind="sys", body, size) => { S.log.push({text, kind, ...(body && {body}), ...(size && {size})}); if (S.log.length > 500) S.log.shift(); };
+/* body의 첫 줄은 "이름 · 스킬", 나머지는 글줄 또는 판정 표 */
+const tableRows = t => [
+  ...(t.roll === null ? [] : [["기준치", t.goal === null ? "비공개" : String(t.goal)], ["굴림", String(t.roll), `1d100=${t.roll}`], ["판정결과", t.hit ? "성공" : "실패", null, t.hit ? "ok" : "fail"]]),
+  ...(t.power ? [["위력", String(t.power.total), `${t.power.detail} = ${t.power.total}`]] : [])
+];
+/* size: 로그에 적은 좌표를 눌렀을 때 깜빡일 크기 [가로, 세로] */
+const addSkillLog = (body, kind, size) => addLog(body.map(b => typeof b === "string" ? b : tableRows(b).map(([k,v]) => `${k} ${v}`).join("\n")).join("\n"), kind, body, size);
+
+/* ───────── 상태 ───────── */
+let S, viewer = "gm", ONLINE = false;
+const UI = {focus:{}, pop:{}, armed:{}, tab:"room", zoom:null, gmMode:"panel", edit:false, picked:null, adjust:false};  // armed: 시점별로 지정 대기 중인 스킬
+try { const v = localStorage.getItem(KEY+"-viewer"); if (/^(gm|p[1-4])$/.test(v)) viewer = v; UI.gmMode = localStorage.getItem(KEY+"-gmMode") || "panel"; } catch {}
+function load(){
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const data = JSON.parse(raw), d = normalize(data);
+      if (data.preset !== PRESET) { applyPreset(d); localStorage.setItem(KEY, JSON.stringify(d)); }
+      return d;
+    }
+  } catch {}
+  return sample();
+}
+function commit(){
+  if (ONLINE && !NET.host) return render();   // 플레이어 화면은 저장하지 않고 GM이 보낸 상태만 따른다
+  let ok = true;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { ok = false; }
+  $("saveState").textContent = ok ? "" : "이 브라우저에 저장하지 못했습니다. GM 패널에서 데이터를 복사해 두세요.";
+  if (ONLINE) broadcast();
+  render();
+}
+const isGM = () => viewer === "gm";
+const charById = id => S.chars.find(c => c.id === id);
+const entById = id => charById(id) || S.covers.find(c => c.id === id);
+const focused = () => entById(UI.focus[viewer]);
+function armedInfo(){
+  const a = UI.armed[viewer];
+  if (!a) return null;
+  const c = charById(a.caster), s = S.skills.find(s => s.id === a.skill);
+  if (!c || !s || c.hp <= 0 || c.x === null || !skillsOf(c).includes(s)) { delete UI.armed[viewer]; return null; }
+  return {c, s, pos:a.pos};
+}
+const canMove = () => isGM();   // 플레이어는 '이동' 스킬로만 움직인다
+
+/* ───────── 화면 도구 ───────── */
+const $ = id => document.getElementById(id);
+function h(tag, attrs, ...kids){
+  const el = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs||{})) {
+    if (v === null || v === undefined || (v === false && !k.startsWith("aria-"))) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "style") el.style.cssText = v;
+    else if (["value","checked","disabled"].includes(k)) el[k] = v;
+    else el.setAttribute(k, v === true && !k.startsWith("aria-") ? "" : v);
+  }
+  el.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false));
+  return el;
+}
+const btn = (label, onclick, attrs={}) => h("button", {type:"button", onclick, ...attrs}, label);
+let toastTimer;
+function toast(msg){ const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 2600); }
+const pic = (e, src, small) => src
+  ? h("img", {class:"pic"+(small?" sm":""), src, alt:""})
+  : h("div", {class:`pic ${kindOf(e)}${small?" sm":""}`, "aria-hidden":"true", style:e.side ? null : coverSwatch(hexColor(e.color))}, [...e.name][0] || "?");
+/* 배경색 밝기에 따라 글자색을 고른다 */
+function coverSwatch(c){
+  const [r,g,b] = [1,3,5].map(i => parseInt(c.slice(i,i+2),16));
+  return `background:${c};border-color:${c};color:${r*.299 + g*.587 + b*.114 > 140 ? "#000" : "#fff"};text-shadow:none`;
+}
+/* 색 고르기: 정해 둔 색 버튼과 직접 선택. 돌려준 요소의 value가 고른 색 */
+function colorPicker(id, value, onPick){
+  const custom = h("input",{id, type:"color", value});
+  const mark = () => buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.color === custom.value)));
+  const buttons = Object.entries(COVER_COLORS).map(([color,label]) =>
+    h("button",{type:"button", "data-color":color, style:`--cc:${color}`, onclick:() => { custom.value = color; mark(); onPick?.(color); }}, h("i"), label));
+  custom.addEventListener("input", mark);
+  custom.addEventListener("change", () => onPick?.(custom.value));
+  mark();
+  return {input:custom, el:h("div",{class:"f"}, h("span",{class:"muted"},"색"), h("div",{class:"swatches"}, buttons, h("label",null,custom,"직접 선택")))};
+}
+const sizeText = e => `(${e.w}*${e.h})`;
+const bar = (label, v, max, color) => h("div", {class:"bar"}, h("span",null,label),
+  h("i", {style:`--v:${max?Math.min(100,v/max*100):0}%;--c:var(${color})`}), h("b",null,`${v}/${max}`));
+const stat = (k,v) => h("div", null, h("dt",null,k), h("dd",null,String(v)));
+/* HP(빨강) 뒤에 AT필드(주황)를 이어 붙인 게이지. 전체 길이 = 최대 HP + 최대 AT필드 */
+const gaugeVars = c => { const all = c.hpMax + c.atfMax; return `--h:${c.hp/all*100}%;--a:${c.atf/all*100}%`; };
+const vitalText = c => `${c.hp}(${c.atf})/${c.hpMax}(${c.atfMax})`;
+const vital = c => h("div",{class:"vital"}, h("span",null,"HP"),
+  h("div",{class:"gauge", style:gaugeVars(c), role:"img", "aria-label":`HP ${c.hp}/${c.hpMax}, AT필드 ${c.atf}/${c.atfMax}`, title:"빨강 HP · 주황 AT필드"},
+    h("i",{class:"g-hp"}), h("i",{class:"g-atf"}), h("b",null,vitalText(c))));
+const apBadge = c => h("div",{class:"ap"+(c.ap?"":" empty"), title:"남은 AP / 이번 턴 AP"}, h("b",{"aria-label":`남은 AP ${c.ap}, 이번 턴 AP ${c.apMax}`},`${c.ap}/${c.apMax}`), "AP");
+/* 토큰 옆 팝업에 보이는 주시 대상 정보 */
+function charSheet(c, hidden){
+  const foe = c.side === "enemy" && !isGM();   // 플레이어가 적을 볼 때
+  return [
+    h("div", {class:"who"}, pic(c, c.profile),
+      h("div", {class:"info"}, h("h3",null,c.name),
+        h("div", {class:"row"}, h("span",{class:"tag "+c.side},SIDE[c.side]), c.hp<=0 && !hidden && h("span",{class:"tag down"},"전투불능"), c.ready && !hidden && h("span",{class:"tag ready"},"포지트론 라이플 차징 상태"))),
+      !hidden && !foe && apBadge(c)),
+    !hidden && c.hp<=0 && h("div",{class:"alert",role:"status"},"전투불능 · 전투에 참여할 수 없습니다."),
+    hidden ? h("p",{class:"muted",style:"margin:0"},"GM이 적의 수치를 비공개로 설정했습니다.") : h("div", {style:"display:flex;flex-direction:column;gap:6px"},
+      vital(c), !foe && sanBar(c)),
+    h("dl", null, stat("직업", c.job || "없음"), stat("크기", sizeText(c)),
+      !hidden && !foe && stat("싱크로율", c.prof))
+  ];
+}
+const rangeText = s => s.target === "self" ? "본인 대상" : s.limited ? `인접 ${s.range}칸 이하` : "사거리 제한 없음";
+const judgeText = (s,c) => s.judge === "prof" ? (c ? `성공: 1d100 ≤ ${c.prof}` : "싱크로율 판정") : s.judge === "chance" ? `확률 ${s.chance}%` : "자동 성공";
+function skillSummary(s,c){
+  if (s.type === "move") return [`상하좌우 1칸당 AP ${s.ap}`];
+  if (s.type === "cover") return [`AP ${s.ap} · 빈 자리에 설치 (${s.coverW}*${s.coverH})`, s.uses ? (c ? `남은 횟수 ${usesLeft(c,s)}/${s.uses}` : `전투당 ${s.uses}회`) : ""];
+  const effect = ["none","charge"].includes(s.effect) ? EFFECTS[s.effect] : `${EFFECTS[s.effect]} ${s.power.toUpperCase()}`;
+  return [`AP ${s.ap} · ${rangeText(s)} · ${judgeText(s,c)}`, effect, conditionText(s),
+    s.uses ? (c ? `남은 횟수 ${usesLeft(c,s)}/${s.uses}` : `전투당 ${s.uses}회`) : ""];
+}
+function conditionText(s){
+  const a = s.target === "self" ? [] : [s.area === "nearest" ? `가까운 ${TARGETS[s.target]} ${s.count}명` : `대상 ${TARGETS[s.target]}${s.area === "all" ? " 모두" : ""}`];
+  if (isArea(s)) a.push(s.shared ? "판정·위력 공통" : "대상마다 판정·위력");
+  if (s.includeSelf && s.target !== "self") a.push("자신 포함");
+  if (s.state === "down" || (s.state === "alive" && s.target !== "self")) a.push(s.state === "alive" ? "생존한 대상" : STATES.down);
+  if (s.hpCond !== "none") a.push(`HP ${s.hpValue}% ${s.hpCond==="lte"?"이하":"이상"}`);
+  if (s.atfCond === "notFull") a.push("AT필드가 최대보다 낮을 때");
+  if (s.ready !== "any") a.push(READY[s.ready]);
+  if (s.clearReady) a.push("사용 후 차징 상태 해제");
+  return a.join(", ");
+}
+/* 스킬란에는 사거리·남은 횟수·위력만 보여준다 */
+const cardInfo = (c,s) => [
+  s.type === "normal" && s.target !== "self" && s.limited && `사거리: 인접 ${s.range}칸`,
+  s.uses && `남은 횟수: ${usesLeft(c,s)}/${s.uses}`,
+  s.type === "normal" && rollsPower(s) && `위력: ${s.power.toUpperCase()}`
+].filter(Boolean).join(" | ");
+function targetLabel(s){
+  if (s.type === "cover") return "빈 칸 대상";
+  if (s.type === "move" || s.target === "self") return "본인 대상";
+  const who = {enemy:"적 ", ally:s.includeSelf ? "본인·아군 " : "아군 ", any:"모든 "}[s.target];
+  return who + "대상" + (s.area === "all" ? " (전체)" : s.area === "nearest" ? ` (가까운 ${s.count}명)` : "");
+}
+function skillCard(c, s){
+  const a = UI.armed[viewer], on = !!a && a.caster===c.id && a.skill===s.id, err = blockReason(c,s);
+  return h("div", {class:"skill card"+(err?" off":"")+(on?" armed":""), "data-skill":s.id},
+    h("div", {class:"top"}, h("b",null,s.name),
+      btn(on?"취소":`사용 | ${s.ap}`, () => arm(c,s), {disabled:!!err && !on, "aria-pressed":on, title:on?null:`AP ${s.ap} 소모`})),
+    cardInfo(c,s) && h("div",{class:"meta info"},cardInfo(c,s)),
+    s.note && h("div",{class:"meta desc"},s.note),
+    err && h("div",{class:"reason"},err),
+    h("div",{class:"meta aim"},targetLabel(s)));
+}
+/* 받침에 맞춰 '을/를' 고르기 */
+const objectParticle = w => { const c = w.charCodeAt(w.length-1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 === 0 ? "를" : "을"; };
+function targetPreview(c,s){
+  const {sure, tied, need} = areaPlan(c,s);
+  const names = list => list.map(t => `${t.name} (거리 ${distance(c,t)})`).join(", ");
+  return h("div", {id:"areaList"},
+    sure.length > 0 && h("div",null,h("b",null,`대상 ${sure.length}명: `), names(sure)),
+    need > 0 && h("div",null,h("b",null,`거리가 같아 다음 중 ${need}명 무작위: `), names(tied)));
+}
+function arm(c,s){
+  const a = UI.armed[viewer];
+  delete UI.armed[viewer];
+  if (a && a.caster===c.id && a.skill===s.id) return render();
+  const err = blockReason(c,s);
+  if (err) { toast(err); return render(); }
+  if (isPlacing(s)) UI.armed[viewer] = {caster:c.id, skill:s.id, pos:s.type==="move" ? {x:c.x,y:c.y} : null};
+  else if (needsTarget(s)) UI.armed[viewer] = {caster:c.id, skill:s.id};
+  else openDialog("스킬 사용", [h("p",{style:"margin:0"},`[${s.name}]${objectParticle(s.name)} 사용하시겠습니까?`),
+      h("div",{class:"muted"},skillSummary(s,c).filter(Boolean).join(" · ")),
+      isArea(s) && targetPreview(c,s)], "사용", () => useSkill(c,s,isArea(s) ? null : c));
+  render();
+}
+
+/* ───────── 배경 이미지: 애니메이션이 유지되도록 원본 파일 그대로 IndexedDB에 보관 ───────── */
+const BG_SLOTS = {page:"화면 전체 배경", grid:"격자판 배경"};
+const BG = {};   // 슬롯별 blob: 주소
+function bgStoreRaw(mode, run){
+  return new Promise((res, rej) => {
+    const open = indexedDB.open(KEY, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("files");
+    open.onerror = () => rej(open.error);
+    open.onsuccess = () => {
+      const db = open.result, tx = db.transaction("files", mode), req = run(tx.objectStore("files"));
+      tx.oncomplete = () => { db.close(); res(req.result); };
+      tx.onabort = tx.onerror = () => { db.close(); rej(tx.error); };
+    };
+  });
+}
+function applyBackgrounds(){
+  const set = (el, prop, v) => { if (el.style.getPropertyValue(prop) !== v) el.style.setProperty(prop, v); };
+  set(document.body, "background-image", BG.page ? `url("${BG.page}")` : "");
+  document.body.classList.toggle("has-bg", !!BG.page);
+  set(document.documentElement, "--po", S.room.panelOpacity + "%");   // 화면 배경을 넣었을 때의 격자판 불투명도
+  set(document.documentElement, "--fx", String(S.room.fx / 100));   // 좌우 패널·상단·편집창
+  set($("center"), "--fx", String(S.room.fxGrid / 100));            // 중앙 격자판
+  set($("grid"), "--map", BG.grid ? `url("${BG.grid}")` : "none");
+  $("grid").classList.toggle("mapped", !!BG.grid);
+}
+function showBg(slot, blob){
+  if (BG[slot]) URL.revokeObjectURL(BG[slot]);
+  if (blob) BG[slot] = URL.createObjectURL(blob); else delete BG[slot];
+}
+async function setBackground(slot, file){
+  let blob = null;
+  if (file) {
+    if (file.size > 30*1024*1024) return toast("30MB 이하의 이미지를 올려 주세요.");
+    blob = file.type ? file : file.slice(0, file.size, "image/png");   // .apng는 형식이 비어 올 수 있다
+    const test = URL.createObjectURL(blob), im = new Image(); im.src = test;
+    try { await im.decode(); } catch { return toast("이미지를 읽지 못했습니다."); } finally { URL.revokeObjectURL(test); }
+  }
+  showBg(slot, blob); render();
+  try { await bgStore("readwrite", st => blob ? st.put(blob, slot) : st.delete(slot)); }
+  catch { toast("배경을 저장하지 못했습니다. 새로고침하면 사라질 수 있습니다."); }
+}
+async function loadBackgrounds(){
+  for (const slot of Object.keys(BG_SLOTS)) {
+    try { const blob = await bgStore("readonly", st => st.get(slot)); if (blob && !BG[slot]) showBg(slot, blob); } catch {}
+  }
+  render();
+}
+function backgroundBlock(){
+  const r = S.room;
+  return h("div",{class:"block"}, h("h2",null,"배경 이미지"),
+    Object.entries(BG_SLOTS).map(([slot,label]) => h("div",{class:"f"},
+      h("label",{class:"f"}, label, h("input",{id:"bg_"+slot, type:"file", accept:"image/png,image/apng,image/gif,image/webp,image/jpeg,.apng", onchange:e => setBackground(slot, e.target.files[0])})),
+      BG[slot] && h("div",{class:"row"}, h("img",{class:"pic sm", src:BG[slot], alt:label+" 미리보기"}), btn("지우기", () => setBackground(slot, null))))),
+    BG.page && h("label",{class:"f"}, "격자판 불투명도 (낮을수록 배경이 잘 보임)",
+      h("input",{id:"rOpacity", type:"range", min:30, max:100, step:5, value:r.panelOpacity,
+        oninput:e => { r.panelOpacity = Number(e.target.value); applyBackgrounds(); }, onchange:() => commit()})),
+    h("p",{class:"muted",style:"margin:0"},"PNG, APNG, GIF, WebP, JPG를 쓸 수 있습니다. 배경은 이 브라우저에만 저장되며 데이터 내보내기에는 포함되지 않습니다."));
+}
+
+/* 질감용 입자 무늬를 한 번만 만들어 CSS 변수로 넘긴다 */
+function makeNoise(){
+  const n = 128, c = document.createElement("canvas"); c.width = c.height = n;
+  const g = c.getContext("2d"); if (!g) return;
+  const img = g.createImageData(n, n);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const light = Math.random() < .5, v = light ? 255 : 0;
+    img.data.set([v, v, v, Math.random() * (light ? 15 : 45)], i);
+  }
+  g.putImageData(img, 0, 0);
+  document.documentElement.style.setProperty("--noise", `url(${c.toDataURL()})`);
+}
+
+/* ───────── 스킬 사용 컷인 ─────────
+   showCut에 넘기는 값(시전자, 스킬, 성공 여부)만으로 재생하므로, 온라인에서는 이 값을 모두에게 보내면 된다 */
+const CUT_SLOTS = {fx_success:"성공 APNG", fx_fail:"실패 APNG"};
+const CUT_FILES = {};   // 슬롯별 {url: 미리보기 주소, bytes: 한 번만 재생하도록 고친 파일, ms: 한 번 재생 시간}
+const CUT = {busy:false, queue:[]};
+const CRC = Array.from({length:256}, (_,n) => { for (let k=0;k<8;k++) n = n&1 ? 0xedb88320 ^ (n>>>1) : n>>>1; return n>>>0; });
+const isPng = b => b.length >= 24 && [137,80,78,71,13,10,26,10].every((v,i) => b[i] === v);
+function eachChunk(bytes, visit){
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 8; at + 12 <= bytes.length; ) {
+    const len = view.getUint32(at), type = String.fromCharCode(...bytes.subarray(at+4, at+8)), data = at + 8;
+    if (data + len + 4 > bytes.length) break;
+    visit(type, view, data, len, () => {   // 내용을 고친 뒤 검사값을 다시 쓴다
+      let crc = 0xffffffff;
+      for (let i = at+4; i < data+len; i++) crc = CRC[(crc ^ bytes[i]) & 255] ^ (crc>>>8);
+      view.setUint32(data+len, (crc ^ 0xffffffff)>>>0);
+    });
+    if (type === "IEND") break;
+    at = data + len + 4;
+  }
+}
+const frameMs = (view, data) => {
+  const t = view.getUint16(data+20) * 1000 / (view.getUint16(data+22) || 100);
+  return t <= 10 ? 100 : t;   // 브라우저는 너무 짧은 간격을 0.1초로 재생한다
+};
+/* APNG를 읽어 반복 횟수를 1로 바꾸고 전체 재생 시간과 크기를 구한다. PNG가 아니면 null */
+function readApng(buffer){
+  const bytes = new Uint8Array(buffer.slice(0));
+  if (!isPng(bytes)) return null;
+  let ms = 0, animated = false, w = 0, hh = 0;
+  eachChunk(bytes, (type, view, data, len, seal) => {
+    if (type === "IHDR" && len >= 8) { w = view.getUint32(data); hh = view.getUint32(data+4); }
+    if (type === "acTL" && len >= 8) { animated = true; view.setUint32(data+4, 1); seal(); }
+    if (type === "fcTL" && len >= 26) ms += frameMs(view, data);
+  });
+  return {bytes, ms:animated ? ms : 0, w, h:hh};
+}
+/* APNG의 장면 간격을 speed배 빠르게 바꾼 복사본과 그 재생 시간. PNG가 아니면 그대로 */
+function retime(source, speed){
+  if (!isPng(source)) return {bytes:source, ms:0};
+  const bytes = source.slice();
+  let ms = 0;
+  eachChunk(bytes, (type, view, data, len, seal) => {
+    if (type !== "fcTL" || len < 26) return;
+    let t = frameMs(view, data);
+    if (speed !== 1) {
+      t = Math.min(65535, Math.max(11, Math.round(t / speed)));
+      view.setUint16(data+20, t); view.setUint16(data+22, 1000); seal();
+    }
+    ms += t;
+  });
+  return {bytes, ms};
+}
+/* 편집 화면용: 끝없이 반복하는 복사본 */
+function looped(source){
+  if (!isPng(source)) return source;
+  const bytes = source.slice();
+  eachChunk(bytes, (type, view, data, len, seal) => { if (type === "acTL" && len >= 8) { view.setUint32(data+4, 0); seal(); } });
+  return bytes;
+}
+/* APNG의 첫 장면만 담은 정지 PNG */
+function firstFrame(bytes){
+  const keep = [bytes.subarray(0,8)];
+  eachChunk(bytes, (type, view, data, len) => { if (!["acTL","fcTL","fdAT"].includes(type)) keep.push(bytes.subarray(data-8, data+len+4)); });
+  return new Blob(keep, {type:"image/png"});
+}
+async function putCutFile(slot, blob){
+  const info = blob && readApng(await blob.arrayBuffer());
+  if (blob && !info) return false;
+  if (CUT_FILES[slot]) URL.revokeObjectURL(CUT_FILES[slot].url);
+  if (blob) CUT_FILES[slot] = {...info, url:URL.createObjectURL(new Blob([blob], {type:"image/png"}))}; else delete CUT_FILES[slot];
+  return true;
+}
+async function setCutFile(slot, file){
+  if (file && file.size > 30*1024*1024) return toast("30MB 이하의 파일을 올려 주세요.");
+  if (file) {
+    const url = URL.createObjectURL(file.slice(0, file.size, "image/png")), im = new Image(); im.src = url;
+    try { await im.decode(); } catch { return toast("이미지를 읽지 못했습니다."); } finally { URL.revokeObjectURL(url); }
+  }
+  if (!await putCutFile(slot, file)) return toast("APNG(PNG) 파일만 올릴 수 있습니다.");
+  render();
+  try { await bgStore("readwrite", st => file ? st.put(file, slot) : st.delete(slot)); }
+  catch { toast("파일을 저장하지 못했습니다. 새로고침하면 사라질 수 있습니다."); }
+}
+async function loadCutFiles(){
+  for (const slot of Object.keys(CUT_SLOTS)) {
+    try { const blob = await bgStore("readonly", st => st.get(slot)); if (blob && !CUT_FILES[slot]) await putCutFile(slot, blob); } catch {}
+  }
+  render();
+}
+function cutinBlock(check){
+  const preview = success => {
+    const c = [focused(), ...S.chars].find(c => c?.side && c.standing) || S.chars[0];
+    showCut({caster:c, skill:{name:"스킬 이름 미리보기"}, success});
+  };
+  const r = S.room, speed = r.cutSpeed / 100, manual = r.cutManual && r.cutPos, scale = (manual ? r.cutPos.size.result : r.cutScale) / 100;
+  const slider = (key, id, label, min, max, text, disabled) => {
+    const out = h("b",null,disabled ? "(직접 배치 편집에서 조절)" : text(r[key]));
+    return h("label",{class:"f"}, h("span",null,label+" ",out), h("input",{id, type:"range", min, max, step:5, value:r[key], disabled:!!disabled,
+      oninput:e => { r[key] = Number(e.target.value); out.textContent = text(r[key]); }, onchange:() => { commit(); $(id)?.focus({preventScroll:true}); }}));
+  };
+  const about = f => `${f.ms ? (f.ms/speed/1000).toFixed(1)+"초" : "정지 이미지"} · ${Math.round(f.w*scale)}×${Math.round(f.h*scale)}px`;
+  return h("div",{class:"block"}, h("h2",null,"스킬 결과 연출"),
+    check("cutin","스킬 사용 시 연출 보여주기"),
+    check("cutBlur","연출 중 배경 흐림 (끄면 어둡게)"),
+    slider("cutSpeed","rCutSpeed","연출 속도",50,300, v => `${v/100}배`),
+    slider("cutScale","rCutScale","결과 APNG 크기",10,300, v => `${v}%`, manual),
+    h("label",{class:"f"},"움직이는 캐릭터 이미지(APNG) 재생", h("select",{id:"rStandEarly", onchange:e => { r.standEarly = e.target.value === "start"; commit(); }},
+      h("option",{value:"after",selected:!r.standEarly},"제자리에 온 뒤 재생"),
+      h("option",{value:"start",selected:r.standEarly},"처음부터 (이동을 재생 시간에 맞춤)"))),
+    r.cutPos && check("cutManual","직접 배치 사용 (끄면 자동 배치)"),
+    btn("컷인 배치 편집", openLayout, {id:"rLayout", class:"primary"}),
+    Object.entries(CUT_SLOTS).map(([slot,label]) => h("div",{class:"f"},
+      h("label",{class:"f"}, label, h("input",{id:slot, type:"file", accept:"image/png,image/apng,.png,.apng", onchange:e => setCutFile(slot, e.target.files[0])})),
+      CUT_FILES[slot] && h("div",{class:"row"}, h("img",{class:"pic sm", src:CUT_FILES[slot].url, alt:label+" 미리보기"}),
+        h("span",{class:"muted"}, about(CUT_FILES[slot])), btn("지우기", () => setCutFile(slot, null))))),
+    h("div",{class:"grid2"}, btn("성공 미리보기", () => preview(true)), btn("실패 미리보기", () => preview(false))),
+    h("p",{class:"muted",style:"margin:0"},"APNG는 한 번만 재생합니다(1배속 기준 최대 10초). 크기는 원본 대비이며 화면보다 크게는 표시하지 않습니다. 직접 배치는 다른 화면 크기에서도 같은 구도로 확대·축소됩니다. 배경 흐림은 화면이 끊기면 꺼 주세요. 파일이 없으면 글자로 표시합니다. 파일은 이 브라우저에만 저장되며 데이터 내보내기에는 포함되지 않습니다."));
+}
+const wait = ms => new Promise(res => setTimeout(res, ms));
+/* 연출 중에는 화면을 다시 그리지 않고(결과를 미리 보이지 않도록), 끝난 뒤 그리며 토큰 연출을 시작한다 */
+async function showCut(job){
+  CUT.queue.push(job);
+  if (CUT.busy) return;
+  CUT.busy = true;
+  /* 이미 화면에 보여준 토큰 연출은 버린다. 아직 보여주지 않은 것은 컷인이 끝난 뒤에 시작한다 */
+  for (let i = FX.length-1; i >= 0; i--) if (!FX[i].fresh || performance.now() >= FX[i].at + FX[i].ms) FX.splice(i,1);
+  const dlg = $("cut");
+  try {
+    dlg.showModal(); placePop();
+    while (CUT.queue.length) { const next = CUT.queue.shift(); await (next.round || next.banner ? playTurn(next) : playCut(next)); }
+  } finally {
+    CUT.busy = false; CUT.queue = []; if (dlg.open) dlg.close();
+    const now = performance.now(); FX.forEach(f => f.at = now + f.delay);
+    render();
+  }
+}
+async function playCut({caster, skill, success, layout, standIn}){
+  const dlg = $("cut"), [dim, stand, front] = dlg.children, [nameEl, box] = front.children;
+  const file = CUT_FILES[success ? "fx_success" : "fx_fail"], moving = !stillMotion.matches;
+  const speed = S.room.cutSpeed / 100, T = ms => ms / speed, clip = file && retime(file.bytes, speed);
+  const pos = layout !== undefined ? layout : S.room.cutManual ? S.room.cutPos : null;
+  const urls = [], address = (part, type) => { urls.push(URL.createObjectURL(new Blob([part], {type}))); return urls.at(-1); };
+  dlg.classList.toggle("blur", S.room.cutBlur);
+  nameEl.replaceChildren(); nameEl.removeAttribute("style"); box.replaceChildren(); box.removeAttribute("style");
+  /* 매번 새 주소를 만들어야 APNG가 첫 장면부터 다시 재생된다 */
+  let result = null;
+  if (file) {
+    result = new Image(); result.alt = success ? "성공" : "실패"; result.src = address(clip.bytes, "image/png");
+    try { await result.decode(); } catch { result = null; }
+  }
+  result ||= h("b",{class:success ? "ok" : "fail"}, success ? "성공" : "실패");
+  /* 캐릭터 이미지. 움직이면 같은 속도로 한 번 재생한다. '제자리에 온 뒤'는 그때까지 첫 장면을 보여준다 */
+  const held = STAND[caster.standing?.slice(5)];
+  let source = standingSrc(caster.standing) || standIn || "", motion = 0, live = null;
+  if (held) {
+    const quick = retime(new Uint8Array(await held.blob.arrayBuffer()), speed), once = readApng(quick.bytes.buffer);
+    motion = once?.ms || 0;
+    source = address(once ? once.bytes : quick.bytes, held.blob.type);
+    if (motion && !S.room.standEarly) {
+      live = new Image(); live.src = source;
+      try { await live.decode(); source = address(firstFrame(once.bytes), "image/png"); } catch { live = null; }
+    }
+  }
+  stand.hidden = !source;
+  if (source) { stand.src = source; try { await stand.decode(); } catch { stand.hidden = true; } }
+  const title = Array.from(stand.hidden ? `${caster.name} · ${skill.name}` : skill.name);
+  const typed = n => nameEl.replaceChildren(title.slice(0,n).join(""), h("span",{class:"rest","aria-hidden":"true"}, title.slice(n).join("")));
+  typed(0);
+  arrange(dlg.clientWidth, dlg.clientHeight, {stand, name:nameEl, box, result}, pos);
+
+  /* 시간 배분. '처음부터'는 들어오기·머물기·나가기를 캐릭터 이미지의 한 번 재생 시간 안에 나눈다 */
+  const whole = motion && S.room.standEarly ? Math.min(T(10000), motion) : 0;
+  const enter = whole ? Math.min(T(320), whole*.25) : T(320), leave = whole ? Math.min(T(340), whole*.25) : T(340);
+  const playing = file?.ms ? Math.min(T(10000), clip.ms) : T(1200);
+  const step = Math.min(T(Math.min(45, 600 / title.length)), whole ? (whole - enter - leave)*.5 / title.length : Infinity);
+  const stay = whole ? whole - enter - leave
+    : Math.max(T(1200), playing + T(150), step*title.length + T(650), motion ? Math.min(T(10000), motion) : 0);
+  const shift = x => moving ? {transform:`translateX(${x})`} : {};
+  const anims = [], run = (el, frames, ms, easing="linear") => anims.push(el.animate(frames, {duration:ms, easing, fill:"forwards"}));
+  run(dim, [{opacity:0},{opacity:1}], Math.min(T(160), enter));
+  run(stand, [shift("-70vw"), shift("0")], enter, "cubic-bezier(.12,.8,.3,1)");
+  run(stand, [{opacity:0}, {opacity:1}], enter);   // 투명도는 고르게 올려 나타나는 느낌이 보이게
+  await wait(enter);
+  /* 제자리에 머무는 동안: 움직임 시작, 이름 타이핑, 결과 한 번 재생 */
+  if (live) stand.src = live.src;
+  let n = 0; const typing = setInterval(() => { typed(++n); if (n >= title.length) clearInterval(typing); }, step);
+  box.append(result);
+  const gone = setTimeout(() => result.remove(), playing + T(60));
+  await wait(stay);
+  clearInterval(typing); typed(title.length);
+  /* 결과가 아직 재생 중이면 캐릭터와 이름만 먼저 나가고, 결과는 끝까지 보여준다 */
+  const late = whole && file?.ms ? Math.max(0, playing - stay) : 0;
+  run(stand, [{...shift("0"), opacity:1}, {...shift("70vw"), opacity:0}], leave, "cubic-bezier(.6,0,.9,.5)");
+  run(late ? nameEl : front, [{opacity:1},{opacity:0}], leave);
+  if (late) { await wait(late); run(front, [{opacity:1},{opacity:0}], leave); }
+  clearTimeout(gone); result.remove();
+  run(dim, [{opacity:1},{opacity:0}], leave);
+  await wait(leave + T(20));
+  nameEl.replaceChildren(); stand.removeAttribute("src"); anims.forEach(a => a.cancel());
+  urls.forEach(u => URL.revokeObjectURL(u));
+}
+/* 화면 가운데의 큰 글자 연출: 턴 시작, 전투 종료 */
+async function playTurn({round, banner}){
+  const dlg = $("cut"), [dim, stand, front] = dlg.children, text = $("cutTurn");
+  const T = ms => ms / (S.room.cutSpeed / 100), moving = !stillMotion.matches;
+  const grow = k => moving ? {transform:`scale(${k})`} : {};
+  dlg.classList.toggle("blur", S.room.cutBlur);
+  stand.hidden = front.hidden = true; text.textContent = banner || `${round}턴 시작`; text.hidden = false;
+  const anims = [], run = (el, frames, ms, easing="linear") => anims.push(el.animate(frames, {duration:ms, easing, fill:"forwards"}));
+  run(dim, [{opacity:0},{opacity:1}], T(200));
+  run(text, [{opacity:0, ...grow(1.35)}, {opacity:1, ...grow(1)}], T(260), "cubic-bezier(.12,.8,.3,1)");
+  await wait(T(1200));
+  run(text, [{opacity:1, ...grow(1)}, {opacity:0, ...grow(.94)}], T(300));
+  run(dim, [{opacity:1},{opacity:0}], T(300));
+  await wait(T(320));
+  text.hidden = true; text.textContent = ""; front.hidden = false; anims.forEach(a => a.cancel());
+}
+/* 연출 중에는 단축키와 Esc도 막는다 (새로고침 같은 브라우저 단축키는 그대로) */
+window.addEventListener("keydown", ev => {
+  if (!CUT.busy) return;
+  ev.stopImmediatePropagation();
+  if (!ev.ctrlKey && !ev.metaKey && !/^F\d/.test(ev.key)) ev.preventDefault();
+}, true);
+$("cut").addEventListener("cancel", ev => ev.preventDefault());
+
+/* ───────── 컷인 배치 ───────── */
+/* 올린 크기 × scale. 화면보다 클 때는 비율을 지켜 줄인다 */
+function sized(im, vw, vh, scale=1){
+  const w = im.naturalWidth || 300, hh = im.naturalHeight || 300, k = Math.min(scale, vw/w, vh/hh);
+  return [w*k, hh*k];
+}
+const between = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+/* 직접 배치는 저장할 때의 화면(base)을 무대로 삼아, 다른 화면에서는 통째로 확대·축소해 가운데에 놓는다 */
+function stageOf(pos, vw, vh){
+  if (!pos) return {x:0, y:0, w:vw, h:vh, bw:vw, bh:vh, k:1};
+  const [bw, bh] = pos.base, k = Math.min(vw/bw, vh/bh);
+  return {x:(vw - bw*k)/2, y:(vh - bh*k)/2, w:bw*k, h:bh*k, bw, bh, k};
+}
+/* 각 요소의 왼쪽 위 좌표. pos가 없으면 자동 배치 */
+function cutPlace(vw, vh, size, pos){
+  const inside = (v, len, limit, pad=0) => Math.max(pad, Math.min(v, limit - len - pad));
+  const [sw, sh] = size.stand, [nw, nh] = size.name, [rw, rh] = size.result;
+  if (pos) {   // 직접 배치: 저장한 중심 위치. 이름만은 화면 안에 남긴다
+    const stage = stageOf(pos, vw, vh);
+    const at = k => [stage.x + pos[k][0]*stage.w - size[k][0]/2, stage.y + pos[k][1]*stage.h - size[k][1]/2], [nx, ny] = at("name");
+    return {stand:at("stand"), name:[inside(nx, nw, vw), inside(ny, nh, vh)], result:at("result")};
+  }
+  /* 자동: 캐릭터는 화면 중앙, 이름은 왼쪽 위, 결과는 오른쪽 아래 모서리에 걸친다.
+     결과가 아래에 다 들어가지 않으면 이름이 화면에 남는 한도까지만 위로 올린다 */
+  const left = (vw-sw)/2, middle = (vh-sh)/2, over = middle + sh + 4 + rh - vh;
+  const top = middle - Math.max(0, Math.min(over, middle - (nh + 18)));
+  return {stand:[left, top], name:[inside(left - nw/2, nw, vw, 8), inside(top - nh - 10, nh, vh, 8)],
+    result:[inside(left + sw - rw/2, rw, vw), inside(top + sh + 4, rh, vh)]};
+}
+/* 세 요소의 크기를 정해 놓는다. 재생과 편집 화면이 함께 쓴다 */
+function arrange(vw, vh, {stand, name, box, result}, pos){
+  const {bw, bh, k} = stageOf(pos, vw, vh), own = part => pos ? pos.size[part] / 100 : 1;
+  const px = (el, [w, hh]) => Object.assign(el.style, {width:w+"px", height:hh+"px"});
+  const ss = stand.hidden ? [0, 0] : sized(stand, bw, bh).map(v => v * own("stand") * k);
+  px(stand, ss);
+  name.style.fontSize = pos ? between(bw*.018, 22, 34) * own("name") * k + "px" : "";
+  const shown = result.parentNode === box;
+  if (!shown) box.append(result);
+  box.style.width = box.style.height = "";
+  let rs;
+  if (result.tagName === "IMG") { rs = sized(result, bw, bh, pos ? own("result") : S.room.cutScale / 100).map(v => v * k); px(result, rs); }
+  else {
+    result.style.fontSize = pos ? between(bw*.11, 48, 120) * own("result") * k + "px" : "";
+    const r = box.getBoundingClientRect(); rs = [r.width, r.height];
+  }
+  px(box, rs);
+  if (!shown) result.remove();
+  const size = {stand:ss, name:[name.offsetWidth, name.offsetHeight], result:rs};
+  const at = cutPlace(vw, vh, size, pos);
+  [["stand",stand], ["name",name], ["result",box]].forEach(([key, el]) => Object.assign(el.style, {left:at[key][0]+"px", top:at[key][1]+"px"}));
+}
+
+/* ───────── 컷인 배치 편집 ───────── */
+const PARTS = {stand:"캐릭터", name:"스킬 이름", result:"결과 APNG"};
+const NO_STAND = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="360"><rect width="240" height="360" fill="#444"/><text x="120" y="186" fill="#fff" font-size="20" text-anchor="middle" font-family="sans-serif">캐릭터 이미지</text></svg>');
+let LAY = null;   // 편집 중인 값. draft가 null이면 자동 배치
+const layPart = k => $("layout").querySelector(`[data-part="${k}"]`);
+const screenOf = () => [$("layout").clientWidth, $("layout").clientHeight];
+const centerOf = k => { const r = layPart(k).getBoundingClientRect(); return [r.x + r.width/2, r.y + r.height/2]; };
+const sizeOf = k => LAY.draft ? LAY.draft.size[k] : k === "result" ? S.room.cutScale : 100;
+function placeLayout(){
+  const [vw, vh] = screenOf(), dlg = $("layout"), box = layPart("result"), result = box.firstElementChild;
+  if (!LAY?.ready || !result) return;
+  arrange(vw, vh, {stand:layPart("stand"), name:layPart("name"), box, result}, LAY.draft);
+  const stage = stageOf(LAY.draft, vw, vh), frame = dlg.querySelector(".lay-stage");
+  frame.hidden = Math.abs(stage.w - vw) < 2 && Math.abs(stage.h - vh) < 2;
+  Object.assign(frame.style, {left:stage.x+"px", top:stage.y+"px", width:stage.w+"px", height:stage.h+"px"});
+  const r = layPart(LAY.sel).getBoundingClientRect(), grip = dlg.querySelector(".lay-handle");
+  Object.assign(grip.style, {left:between(r.right - 12, 0, vw - 24)+"px", top:between(r.bottom - 12, 0, vh - 24)+"px"});
+  $("laySize").min = PART_RANGE[LAY.sel][0]; $("laySize").max = PART_RANGE[LAY.sel][1]; $("laySize").value = sizeOf(LAY.sel);
+  $("laySizeText").textContent = `${PARTS[LAY.sel]} 크기 ${sizeOf(LAY.sel)}%`;
+}
+/* 처음 손대는 순간, 지금 보이는 자동 배치를 그대로 직접 배치의 출발점으로 삼는다 */
+function ensureDraft(){
+  if (LAY.draft) return;
+  const [vw, vh] = screenOf();
+  LAY.draft = cutPos({...Object.fromEntries(Object.keys(PARTS).map(k => { const [x, y] = centerOf(k); return [k, [x/vw, y/vh]]; })),
+    size:{stand:100, name:100, result:S.room.cutScale}, base:[vw, vh]});
+}
+/* 한 요소의 중심을 화면 좌표로 옮긴다 */
+function moveLayout(k, x, y){
+  ensureDraft();
+  const [vw, vh] = screenOf(), stage = stageOf(LAY.draft, vw, vh);
+  LAY.draft[k] = [between((x - stage.x) / stage.w, 0, 1), between((y - stage.y) / stage.h, 0, 1)];
+  placeLayout();
+  if (k === "name") { const [cx, cy] = centerOf(k); LAY.draft.name = [between((cx - stage.x) / stage.w, 0, 1), between((cy - stage.y) / stage.h, 0, 1)]; }   // 보이는 위치를 저장
+}
+function resizeLayout(k, percent){
+  ensureDraft();
+  LAY.draft.size[k] = Math.round(between(percent, ...PART_RANGE[k]));
+  placeLayout();
+}
+function pickLayout(k, raise){
+  LAY.sel = k;
+  for (const p in PARTS) {
+    layPart(p).classList.toggle("picked", p === k);
+    if (raise) layPart(p).style.zIndex = p === k ? 1 : "";
+  }
+  $("layout").querySelectorAll("[data-pick]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.pick === k)));
+  placeLayout();
+}
+async function fillLayout(){
+  const job = LAY, turn = ++job.turn, urls = [], address = (part, type) => { urls.push(URL.createObjectURL(new Blob([part], {type}))); return urls.at(-1); };
+  const drop = () => urls.forEach(u => URL.revokeObjectURL(u));
+  const who = charById(job.who), held = STAND[who?.standing?.slice(5)];
+  let source = (who && standingSrc(who.standing)) || NO_STAND;
+  if (held) source = address(looped(new Uint8Array(await held.blob.arrayBuffer())), held.blob.type);   // 편집 화면에서는 계속 반복
+  const next = new Image(); next.src = source;
+  const file = CUT_FILES[job.success ? "fx_success" : "fx_fail"];
+  let result;
+  if (file) { result = new Image(); result.alt = ""; result.src = address(looped(file.bytes), "image/png"); }
+  else result = h("b",{class:job.success ? "ok" : "fail"}, job.success ? "성공" : "실패");
+  await Promise.all([next, result].map(el => el.decode?.().catch(() => {})));
+  const stand = layPart("stand");
+  if (LAY !== job || turn !== job.turn) return drop();
+  stand.src = source;
+  try { await stand.decode(); } catch {}
+  if (LAY !== job || turn !== job.turn) return drop();
+  job.urls.forEach(u => URL.revokeObjectURL(u));
+  job.urls = urls; job.ready = true;
+  layPart("result").replaceChildren(result);
+  placeLayout();
+}
+/* 편집 중인 배치 그대로 실제 연출을 재생한다 */
+async function previewLayout(){
+  const dlg = $("layout"), job = LAY;
+  if (!job.ready || CUT.busy) return;
+  dlg.classList.add("playing");
+  try {
+    await showCut({caster:charById(job.who) || S.chars[0], skill:{name:"스킬 이름 미리보기"}, success:job.success,
+      layout:job.draft && cutPos(job.draft), standIn:NO_STAND});
+  } finally { dlg.classList.remove("playing"); }
+}
+function openLayout(){
+  const dlg = $("layout"), bar = dlg.querySelector(".lay-bar");
+  const people = S.chars.filter(c => standingSrc(c.standing));
+  LAY = {draft:cutPos(S.room.cutPos), sel:"stand", success:true, turn:0, urls:[], ready:false,
+    who:(people.find(c => c === focused()) || people[0])?.id || ""};
+  bar.classList.remove("low");
+  bar.replaceChildren(
+    h("p",{class:"muted"},"끌어서 옮기고, 흰 점을 끌어 크기를 바꿉니다. 방향키로 미세 이동(Shift는 10px)."),
+    h("div",{class:"row"}, Object.entries(PARTS).map(([k,l]) => btn(l, () => { pickLayout(k, true); layPart(k).focus({preventScroll:true}); }, {"data-pick":k, "aria-pressed":"false"}))),
+    h("label",{class:"f lay-size"}, h("span",{id:"laySizeText"}), h("input",{id:"laySize", type:"range", step:1, oninput:e => { if (LAY.ready) resizeLayout(LAY.sel, Number(e.target.value)); }})),
+    ...(!people.length ? [] : [h("label",{class:"f"},"미리 볼 캐릭터", h("select",{id:"layWho", onchange:e => { LAY.who = e.target.value; fillLayout(); }},
+      people.map(c => h("option",{value:c.id, selected:c.id === LAY.who}, c.name))))]),
+    h("label",{class:"f"},"결과", h("select",{id:"layResult", onchange:e => { LAY.success = e.target.value === "ok"; fillLayout(); }},
+      h("option",{value:"ok"},"성공"), h("option",{value:"fail"},"실패"))),
+    h("div",{class:"row"},
+      btn("미리보기", previewLayout, {id:"layPlay"}),
+      btn("자동 배치로", () => { LAY.draft = null; placeLayout(); }, {id:"layAuto"}),
+      btn("막대 위·아래", () => bar.classList.toggle("low")),
+      btn("취소", () => dlg.close()),
+      btn("저장", () => {
+        if (!LAY.ready) return;
+        const saved = cutPos(LAY.draft);
+        Object.assign(S.room, {cutPos:saved, cutManual:!!saved});
+        dlg.close(); commit(); toast(saved ? "컷인 배치를 저장했습니다." : "자동 배치로 저장했습니다.");
+      }, {class:"primary", id:"laySave"})));
+  for (const p in PARTS) layPart(p).style.zIndex = "";
+  layPart("result").replaceChildren();
+  dlg.classList.remove("playing");
+  dlg.classList.toggle("blur", S.room.cutBlur);
+  dlg.showModal();
+  pickLayout("stand");
+  fillLayout();
+}
+/* 끌기: 요소는 이동, 흰 점은 선택한 요소의 크기 */
+function dragging(el, start){
+  let grab = null;
+  el.addEventListener("pointerdown", ev => {
+    if (ev.button || !LAY?.ready) return;
+    ev.preventDefault(); el.setPointerCapture(ev.pointerId); el.classList.add("moving");
+    grab = {id:ev.pointerId, move:start(ev)};
+  });
+  el.addEventListener("pointermove", ev => { if (grab?.id === ev.pointerId && LAY) grab.move(ev); });
+  const end = () => { grab = null; el.classList.remove("moving"); };
+  ["pointerup","pointercancel","lostpointercapture"].forEach(type => el.addEventListener(type, end));
+}
+for (const k in PARTS) {
+  const el = layPart(k);
+  dragging(el, ev => {
+    el.focus({preventScroll:true}); pickLayout(k);
+    const [x, y] = centerOf(k), dx = x - ev.clientX, dy = y - ev.clientY;
+    return e => moveLayout(k, e.clientX + dx, e.clientY + dy);
+  });
+  el.addEventListener("focus", () => { if (LAY) pickLayout(k); });
+  el.addEventListener("keydown", ev => {
+    const d = ARROWS[ev.key];
+    if (!d || !LAY?.ready) return;
+    ev.preventDefault();
+    const step = ev.shiftKey ? 10 : 1, [x, y] = centerOf(k);
+    moveLayout(k, x + d[0]*step, y + d[1]*step);
+  });
+}
+dragging($("layout").querySelector(".lay-handle"), ev => {
+  ensureDraft();
+  const k = LAY.sel, [x, y] = centerOf(k), from = Math.max(12, Math.hypot(ev.clientX - x, ev.clientY - y)), size = sizeOf(k);
+  return e => resizeLayout(k, size * Math.hypot(e.clientX - x, e.clientY - y) / from);
+});
+$("layout").addEventListener("close", () => {
+  if ($("layout").open) return;
+  LAY?.urls.forEach(u => URL.revokeObjectURL(u));
+  LAY = null; layPart("result").replaceChildren(); layPart("stand").removeAttribute("src");
+});
+window.addEventListener("resize", () => { if (LAY && $("layout").open) placeLayout(); });
+
+/* ───────── 스탠딩 이미지: 크기를 줄이지 않은 원본 ───────── */
+const STAND = {};   // 키별 {blob, url}
+const standingSrc = v => !v ? "" : v.startsWith("file:") ? STAND[v.slice(5)]?.url || "" : v;
+const holdStanding = (key, blob) => STAND[key] = {blob, url:URL.createObjectURL(blob)};
+/* ref는 바로 쓸 수 있고, saved는 브라우저에 저장됐는지를 나중에 알려준다 */
+function keepStanding(blob){
+  const key = uid(); holdStanding(key, blob);
+  return {ref:"file:"+key, saved:bgStore("readwrite", st => st.put(blob, "standing:"+key)).then(() => true, () => false)};
+}
+function dataToBlob(data){
+  const [head, body] = data.split(","), raw = atob(body);
+  return new Blob([Uint8Array.from(raw, ch => ch.charCodeAt(0))], {type:head.slice(5).split(";")[0]});
+}
+/* 저장해 둔 원본을 읽고, 데이터 안에 통째로 들어 있는 이미지(이전 저장분·불러오기)는 파일 보관으로 옮긴다 */
+async function loadStanding(){
+  let moved = false;
+  for (const c of S.chars) {
+    const v = c.standing;
+    if (!v) continue;
+    try {
+      if (v.startsWith("file:")) {
+        const key = v.slice(5), blob = !STAND[key] && await bgStore("readonly", st => st.get("standing:"+key));
+        if (blob) holdStanding(key, blob);
+      } else {
+        const kept = keepStanding(dataToBlob(v));
+        if (await kept.saved && c.standing === v) { c.standing = kept.ref; moved = true; }
+      }
+    } catch {}
+  }
+  if (moved) commit(); else render();
+}
+
+/* ───────── 우측 상단 패널: 플레이어는 내 캐릭터, GM은 'GM 패널' 또는 적 플레이 ───────── */
+const sanBar = c => bar("SAN", c.mp, c.mpMax, "--mp");
+function playSheet(c){
+  const token = c.token ? pic(c, c.token, true) : null;
+  return [
+    h("div",{class:"pics"}, pic(c, c.profile || c.token), token, apBadge(c)),
+    (c.hp<=0 || c.ready) && h("div",{class:"row"}, c.hp<=0 && h("span",{class:"tag down"},"전투불능"), c.ready && h("span",{class:"tag ready"},"포지트론 라이플 차징 상태")),
+    c.hp<=0 && h("div",{class:"alert",role:"status"},"전투불능 · 전투에 참여할 수 없습니다."),
+    h("div",{class:"thin"}, vital(c)),
+    sanBar(c),
+    h("dl", null, stat("직업", c.job || "없음"), stat("크기", sizeText(c)), stat("싱크로율", c.prof)),
+    c.x===null && h("p",{class:"muted",style:"margin:0"},"아직 격자판에 배치되지 않았습니다.")
+  ];
+}
+const skillList = c => skillsOf(c).length ? skillsOf(c).map(s => skillCard(c,s)) : [h("p",{class:"muted"},"이 직업이 쓸 수 있는 스킬이 없습니다.")];
+function renderSide(){
+  const L = $("sideBox"), old = L.querySelector(".scroll"), key = isGM() ? UI.gmMode + (UI.gmMode === "panel" ? UI.tab : "") : viewer;
+  const top = old && old.dataset.key === key ? old.scrollTop : 0;
+  const nameHead = c => h("div",{class:"head sheet-head"}, h("h2",null,c.name));
+  const scroll = (...kids) => h("div",{class:"scroll", "data-key":key}, kids.flat(Infinity).filter(Boolean));
+  /* 이름·능력치·'스킬' 제목은 고정하고 스킬 목록만 스크롤 */
+  const sheet = c => { L.classList.add("sheet"); L.append(nameHead(c), h("div",{class:"sheet-info"}, playSheet(c).filter(Boolean)), h("h2",{class:"skills-head"},"스킬"), scroll(skillList(c))); };
+  L.replaceChildren(); L.classList.remove("sheet");
+  if (!isGM()) sheet(charById(viewer));
+  else {
+    const foe = charById(UI.gmMode);   // 모드는 최상단 버튼에서 고른다
+    if (foe) sheet(foe);
+    else {
+      const tabs = h("div",{class:"tabs"}, [["room","방 설정"],["units","배치"],["skills","스킬"]].map(([k,l]) =>
+        btn(l, () => { UI.tab = k; renderSide(); }, {"aria-pressed":UI.tab===k})));
+      L.append(tabs, scroll(UI.tab==="room"?roomTab():UI.tab==="units"?unitsTab():skillsTab()));
+    }
+  }
+  L.querySelector(".scroll").scrollTop = top;
+}
+function roomTab(){
+  const r = S.room;
+  const name = h("input",{id:"rName",value:r.name,maxlength:40});
+  const cols = h("input",{id:"rCols",type:"number",min:4,max:40,value:r.cols});
+  const rows = h("input",{id:"rRows",type:"number",min:4,max:40,value:r.rows});
+  const apply = () => {
+    const w = int(cols.value,r.cols,4,40), hh = int(rows.value,r.rows,4,40);
+    const out = placed().filter(e => e.x+e.w > w || e.y+e.h > hh);
+    if (out.length) return toast(`${out.map(e=>e.name).join(", ")}이(가) 밖으로 나갑니다. 먼저 옮겨 주세요.`);
+    r.cols = w; r.rows = hh; r.name = name.value.trim() || r.name; UI.zoom = null; commit(); toast("방 설정을 적용했습니다.");
+  };
+  const check = (key,label) => h("label",{class:"c"}, h("input",{type:"checkbox",id:"r_"+key,checked:r[key],onchange:e => { r[key] = e.target.checked; commit(); }}), h("span",null,label));
+  return [
+    h("label",{class:"f"},"방 이름",name),
+    h("div",{class:"grid2"}, h("label",{class:"f"},"가로 칸 (4~40)",cols), h("label",{class:"f"},"세로 칸 (4~40)",rows)),
+    btn("이름·격자 적용", apply, {class:"primary"}),
+    h("div",{class:"block"}, h("h2",null,"전투 진행"),
+      btn(`${r.round+1}턴 시작 (AP 초기화)`, () => { r.round++; S.chars.forEach(c => c.ap = c.apMax); addLog(`${r.round}턴 시작`, "turn"); showCut({round:r.round}); commit(); }),
+      btn("전투 종료", () => { UI.armed = {}; addLog("전투 종료", "turn"); showCut({banner:"전투 종료"}); commit(); }, {id:"endBattle"}),
+      btn("전투 초기화 (1턴부터)", () => openDialog("전투 초기화", [h("p",null,"수치와 사용 횟수를 되돌리고, 요청으로 설치한 엄폐물을 치웁니다. 캐릭터 위치는 그대로입니다.")], "초기화", () => {
+        r.round = 1; S.chars.forEach(c => { c.hp = c.hpMax; c.atf = c.atfMax; c.mp = c.mpMax; c.ap = c.apMax; c.ready = false; c.used = {}; });
+        S.covers = S.covers.filter(c => !c.requested); UI.armed = {}; addLog("1턴 시작", "turn"); commit(); }))),
+    h("div",{class:"block"}, h("h2",null,"규칙"),
+      h("label",{class:"f"},"사거리의 대각선 거리", h("select",{id:"rDiag",onchange:e => { r.diag = e.target.value; commit(); }},
+        h("option",{value:"one",selected:r.diag==="one"},"대각선 1칸 = 거리 1"),
+        h("option",{value:"two",selected:r.diag==="two"},"대각선 1칸 = 거리 2 (상하좌우만)"))),
+      check("showEnemy","플레이어에게 적의 HP·AT필드 공개"),
+      check("enemyOverlap","적끼리 겹침 허용")),
+    h("div",{class:"block"}, h("h2",null,"화면 효과"),
+      [["fxGrid","rFxGrid","중앙 격자판"], ["fx","rFx","패널·글자"]].map(([key,id,label]) =>
+        h("label",{class:"f"}, label+" 발광·질감 세기",
+          h("input",{id, type:"range", min:0, max:100, step:5, value:r[key],
+            oninput:e => { r[key] = Number(e.target.value); applyBackgrounds(); }, onchange:() => commit()}))),
+      h("p",{class:"muted",style:"margin:0"},"왼쪽 끝은 끔. 상단 바와 편집창은 패널·글자 세기를 따릅니다.")),
+    backgroundBlock(),
+    cutinBlock(check),
+    h("div",{class:"block"}, h("h2",null,"데이터"),
+      h("p",{class:"muted",style:"margin:0"},"설정과 전투 상태는 이 브라우저에만 저장됩니다."),
+      h("div",{class:"row"}, btn("내보내기", exportData), btn("불러오기", importData),
+        btn("예시로 초기화", () => openDialog("예시로 초기화", [h("p",null,"지금 만든 캐릭터, 스킬, 로그가 모두 지워집니다. 배경에 배치한 이미지는 남습니다.")], "초기화", () => { const decor = S.room.decor; S = sample(); S.room.decor = decor; UI.armed = {}; UI.focus = {}; UI.zoom = null; commit(); }), {class:"danger"})))
+  ];
+}
+function listItem(e){
+  return h("div",{class:"item"}, pic(e, e.token, true),
+    h("div",{class:"name"}, e.name, h("div",{class:"muted"}, [e.job, sizeText(e), e.x===null?"미배치":""].filter(Boolean).join(" · "))),
+    e.x===null && btn("배치", () => { const p = freeSpot(e); if (!p) return toast("놓을 빈자리가 없습니다."); Object.assign(e,p); commit(); }),
+    btn("편집", () => e.side ? editChar(e) : editCover(e)));
+}
+function unitsTab(){
+  const enemies = S.chars.filter(c => c.side==="enemy");
+  return [
+    h("h2",null,"플레이어 캐릭터"), S.chars.filter(c => c.side==="pc").sort((a,b)=>a.id.localeCompare(b.id)).map(listItem),
+    h("div",{class:"block"}, h("div",{class:"row between"}, h("h2",null,"적"), btn("적 추가", () => editChar(mkChar({name:`적 ${enemies.length+1}`}), true))), enemies.map(listItem)),
+    h("div",{class:"block"}, h("div",{class:"row between"}, h("h2",null,"엄폐물"), btn("엄폐물 추가", () => editCover({id:uid(),name:"엄폐물",w:1,h:1,x:null,y:null}, true))), S.covers.map(listItem)),
+    h("p",{class:"muted"},"GM은 격자판에서 토큰을 끌어서 자유롭게 옮깁니다. 엄폐물은 선택한 뒤 Ctrl+C, Ctrl+V, Delete를 쓸 수 있습니다.")
+  ];
+}
+function skillsTab(){
+  return [
+    btn("스킬 추가", () => editSkill(mkSkill({}), true), {class:"primary"}),
+    S.skills.map(s => h("div",{class:"skill"},
+      h("div",{class:"row between"}, h("b",null,s.name), btn("편집", () => editSkill(s))),
+      h("div",{class:"meta"}, s.jobs.length?s.jobs.join(", "):"모든 직업"),
+      skillSummary(s).filter(Boolean).map(t => h("div",{class:"meta"},t))))
+  ];
+}
+
+/* ───────── 대화상자 ───────── */
+function openDialog(title, body, okLabel, onOk, extra=[]){
+  $("dlgTitle").textContent = title; $("dlgBody").replaceChildren(...body.flat(Infinity)); $("dlgErr").textContent = "";
+  $("dlgBtns").replaceChildren(...extra, btn(okLabel?"취소":"닫기", () => $("dlg").close()),
+    ...(okLabel ? [btn(okLabel, () => { const err = onOk(); if (err) $("dlgErr").textContent = err; else $("dlg").close(); }, {class:"primary"})] : []));
+  if (!$("dlg").open) $("dlg").showModal();
+}
+const field = (label, input) => h("label",{class:"f"},label,input);
+const text = (id, v) => h("input",{id, value:v, maxlength:60});
+const num = (id, v, min=0, max=9999) => h("input",{id, type:"number", value:v, min, max});
+const select = (id, opts, v) => h("select",{id}, Object.entries(opts).map(([k,l]) => h("option",{value:k, selected:k===v},l)));
+function shrinkImage(file, max=320){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, max/Math.max(im.width, im.height)), cv = document.createElement("canvas");
+      cv.width = Math.max(1, Math.round(im.width*k)); cv.height = Math.max(1, Math.round(im.height*k));
+      cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height); URL.revokeObjectURL(url);
+      res(cv.toDataURL("image/webp", .85));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(); };
+    im.src = url;
+  });
+}
+function imageField(label, id, draft, key, max){
+  const preview = h("span"), show = () => preview.replaceChildren(draft[key] ? h("img",{class:"pic sm",src:draft[key],alt:label}) : h("span",{class:"muted"},"없음"));
+  const input = h("input",{id, type:"file", accept:"image/*", onchange:async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { draft[key] = await shrinkImage(f, max); show(); } catch { $("dlgErr").textContent = "이미지를 읽지 못했습니다."; }
+  }});
+  show();
+  return h("div",{class:"f"}, field(label,input), h("div",{class:"row"}, preview, btn("이미지 지우기", () => { draft[key] = ""; input.value = ""; show(); })));
+}
+function standingField(id, draft){
+  const preview = h("span"), show = () => {
+    const src = standingSrc(draft.standing);
+    preview.replaceChildren(src ? h("img",{class:"pic sm",src,alt:"컷인"}) : h("span",{class:"muted"},"없음"));
+  };
+  const input = h("input",{id, type:"file", accept:"image/*,.apng", onchange:async e => {
+    const f = e.target.files[0]; if (!f) return;
+    if (f.size > 30*1024*1024) return void ($("dlgErr").textContent = "30MB 이하의 이미지를 올려 주세요.");
+    const blob = f.type.startsWith("image/") ? f : f.slice(0, f.size, "image/png"), test = URL.createObjectURL(blob), im = new Image(); im.src = test;
+    try { await im.decode(); } catch { return void ($("dlgErr").textContent = "이미지를 읽지 못했습니다."); } finally { URL.revokeObjectURL(test); }
+    const kept = keepStanding(blob); draft.standing = kept.ref; show();
+    if (!await kept.saved) $("dlgErr").textContent = "이미지를 저장하지 못했습니다. 새로고침하면 사라질 수 있습니다.";
+  }});
+  show();
+  return h("div",{class:"f"}, field("컷인 이미지 (스킬 연출용, 원본 크기로 표시)",input),
+    h("div",{class:"row"}, preview, btn("이미지 지우기", () => { draft.standing = ""; input.value = ""; show(); })));
+}
+/* 크기를 바꾸면 지금 위치에 놓을 수 있는지 확인하고, 안 되면 빈자리로 옮긴다 */
+function seat(e, next, isNew){
+  const probe = {...e, ...next};
+  if (!isNew && e.x === null) return next;
+  if (!isNew && !placeError(probe, e.x, e.y)) return next;
+  const p = freeSpot(probe);
+  return p ? {...next, ...p} : isNew ? {...next, x:null, y:null} : null;
+}
+function remove(list, e){
+  S[list] = S[list].filter(o => o.id !== e.id); UI.armed = {}; commit(); $("dlg").close(); toast(`${e.name}을(를) 삭제했습니다.`);
+}
+/* 아무도 쓰지 않던 새 이름이면 '이름 바꾸기'로 보고 스킬의 직업 목록도 옮긴다.
+   이미 있는 직업이거나 같은 직업을 쓰는 캐릭터가 더 있으면 이 캐릭터의 직업만 바뀐다 */
+function renameJob(c, next){
+  const prev = c.job, others = S.chars.filter(o => o.id !== c.id);
+  if (!prev || !next || prev === next) return 0;
+  if (others.some(o => o.job === prev || o.job === next) || S.skills.some(s => s.jobs.includes(next))) return 0;
+  const hit = S.skills.filter(s => s.jobs.includes(prev));
+  hit.forEach(s => s.jobs = s.jobs.map(j => j === prev ? next : j));
+  return hit.length;
+}
+function editChar(c, isNew){
+  const d = {profile:c.profile, token:c.token, standing:c.standing};
+  const f = {name:text("cName",c.name), job:text("cJob",c.job), w:num("cW",c.w,1,10), h:num("cH",c.h,1,10),
+    hp:num("cHp",c.hp), hpMax:num("cHpMax",c.hpMax,1), atf:num("cAtf",c.atf), atfMax:num("cAtfMax",c.atfMax), mp:num("cMp",c.mp), mpMax:num("cMpMax",c.mpMax),
+    ap:num("cAp",c.ap,0,99), apMax:num("cApMax",c.apMax,0,99), prof:num("cProf",c.prof,0,100), ready:h("input",{id:"cReady",type:"checkbox",checked:c.ready})};
+  openDialog(isNew?"적 추가":`${c.name} 편집`, [
+    h("div",{class:"grid2"}, field("이름",f.name), field("직업",f.job)),
+    c.side==="pc" && h("p",{class:"muted",style:"margin:0"},"직업에 새 이름을 입력하면 스킬의 직업 이름도 함께 바뀝니다. 이미 있는 직업 이름을 입력하면 그 직업으로 변경됩니다."),
+    h("div",{class:"grid2"}, field("크기 가로",f.w), field("크기 세로",f.h)),
+    h("div",{class:"grid2"}, field("현재 HP",f.hp), field("최대 HP",f.hpMax), field("현재 AT필드",f.atf), field("최대 AT필드",f.atfMax), field("현재 SAN",f.mp), field("최대 SAN",f.mpMax), field("남은 AP",f.ap), field("턴당 AP",f.apMax), field("싱크로율 (0~100)",f.prof)),
+    c.side==="pc" && h("label",{class:"c"}, f.ready, h("span",null,"포지트론 라이플 차징 상태")),
+    imageField("프로필 이미지","cProfile",d,"profile"), imageField("토큰 이미지","cToken",d,"token"), standingField("cStanding",d)
+  ].filter(Boolean), "저장", () => {
+    if (!f.name.value.trim()) return "이름을 입력하세요.";
+    if (f.job.value.includes(",")) return "직업 이름에는 쉼표를 쓸 수 없습니다.";
+    const hpMax = int(f.hpMax.value,c.hpMax,1), atfMax = int(f.atfMax.value,c.atfMax), mpMax = int(f.mpMax.value,c.mpMax), apMax = int(f.apMax.value,c.apMax,0,99);
+    /* 새 캐릭터이거나 가득 찬 상태에서 최대치만 바꾼 경우, 현재치도 최대치를 따른다 */
+    const cur = (k, max) => { const untouched = Number(f[k].value) === c[k]; return untouched && c[k] === c[k+"Max"] ? max : int(f[k].value, c[k], 0, k==="ap"?99:max); };
+    const next = {name:f.name.value.trim(), job:f.job.value.trim(), w:int(f.w.value,c.w,1,10), h:int(f.h.value,c.h,1,10),
+      hpMax, hp:cur("hp",hpMax), atfMax, atf:cur("atf",atfMax), mpMax, mp:cur("mp",mpMax), apMax, ap:cur("ap",apMax), prof:int(f.prof.value,c.prof,0,100), ready:f.ready.checked, ...d};
+    const seated = seat(c, next, isNew);
+    if (!seated) return "그 크기로 놓을 빈자리가 없습니다.";
+    const renamed = c.side === "pc" ? renameJob(c, next.job) : 0;
+    Object.assign(c, seated); if (isNew) S.chars.push(c); commit();
+    if (renamed) toast(`스킬 ${renamed}개의 직업 이름도 바꿨습니다.`);
+  }, !isNew && c.side==="enemy" ? [btn("삭제", () => remove("chars",c), {class:"danger"})] : []);
+}
+function editCover(c, isNew){
+  const f = {name:text("vName",c.name), w:num("vW",c.w,1,10), h:num("vH",c.h,1,10), hideName:h("input",{id:"vHide",type:"checkbox",checked:c.hideName})};
+  const color = colorPicker("vColor", hexColor(c.color));
+  openDialog(isNew?"엄폐물 추가":`${c.name} 편집`, [field("이름",f.name), h("div",{class:"grid2"}, field("크기 가로",f.w), field("크기 세로",f.h)),
+    h("label",{class:"c"}, f.hideName, h("span",null,"격자판에서 이름 숨기기 (벽처럼 표시)")), color.el], "저장", () => {
+    const next = {name:f.name.value.trim()||"엄폐물", hideName:f.hideName.checked, color:color.input.value, w:int(f.w.value,c.w,1,10), h:int(f.h.value,c.h,1,10)};
+    const seated = seat(c, next, isNew);
+    if (!seated) return "그 크기로 놓을 빈자리가 없습니다.";
+    Object.assign(c, seated); if (isNew) S.covers.push(c); commit();
+  }, isNew ? [] : [btn("삭제", () => remove("covers",c), {class:"danger"})]);
+}
+const jobs0 = () => S.chars.filter(c => c.side === "pc").slice(0,2).map(c => c.job).filter(Boolean).join(", ");
+function editSkill(s, isNew){
+  const check = (id, v) => h("input",{id, type:"checkbox", checked:v});
+  const f = {name:text("sName",s.name), type:select("sType",TYPES,s.type), jobs:h("input",{id:"sJobs",value:s.jobs.join(", "),placeholder:jobs0()}),
+    ap:num("sAp",s.ap,0,99), uses:num("sUses",s.uses,0,99), judge:select("sJudge",JUDGES,s.judge), chance:num("sChance",s.chance,0,100),
+    limited:check("sLim",s.limited), range:num("sRange",s.range,0,99), power:text("sPower",s.power),
+    effect:select("sEffect",EFFECTS,s.effect), target:select("sTarget",TARGETS,s.target), area:select("sArea",AREAS,s.area), count:num("sCount",s.count,1,99), shared:check("sShared",s.shared), includeSelf:check("sSelf",s.includeSelf),
+    state:select("sState",STATES,s.state), hpCond:select("sCond",{none:"제한 없음",lte:"이하만",gte:"이상만"},s.hpCond), hpValue:num("sHpv",s.hpValue,0,100),
+    atfCond:select("sAtf",{none:"제한 없음",notFull:"최대보다 낮을 때만"},s.atfCond), ready:select("sReady",READY,s.ready), clearReady:check("sClear",s.clearReady),
+    coverW:num("sCw",s.coverW,1,10), coverH:num("sCh",s.coverH,1,10), note:text("sNote",s.note)};
+  const jobs = [...new Set(S.chars.map(c => c.job).filter(Boolean))];
+  const list = () => f.jobs.value.split(",").map(j => j.trim()).filter(Boolean);
+  const apField = field("소모 AP",f.ap);
+  const coverBox = h("div",{class:"grid2"}, field("엄폐물 가로",f.coverW), field("엄폐물 세로",f.coverH));
+  const sharedRow = h("label",{class:"c"}, f.shared, h("span",null,"판정과 위력을 한 번만 굴려 모든 대상에게 똑같이 적용"));
+  const normalBox = h("div",{style:"display:flex;flex-direction:column;gap:12px"},
+    h("div",{class:"grid2"}, field("판정",f.judge), field("고정 확률 (%)",f.chance)),
+    h("label",{class:"c"}, f.limited, h("span",null,"사거리 제한 있음")),
+    field("사거리 (인접 N칸 이하)",f.range),
+    h("div",{class:"grid2"}, field("효과",f.effect), field("위력 (예: 8, 10+3d6)",f.power)),
+    h("div",{class:"grid2"}, field("대상",f.target), field("대상 상태",f.state)),
+    h("div",{class:"grid2"}, field("대상 범위",f.area), field("인원 N (가까운 순)",f.count)),
+    sharedRow,
+    h("label",{class:"c"}, f.includeSelf, h("span",null,"자신도 대상으로 선택 가능")),
+    h("div",{class:"grid2"}, field("대상 HP 조건",f.hpCond), field("기준 HP (%)",f.hpValue)),
+    h("div",{class:"grid2"}, field("대상 AT필드 조건",f.atfCond), field("포지트론 라이플 차징 상태 조건",f.ready)),
+    h("label",{class:"c"}, f.clearReady, h("span",null,"사용하면 성공·실패와 관계없이 포지트론 라이플 차징 상태 해제")));
+  const sync = () => {
+    normalBox.hidden = f.type.value !== "normal"; coverBox.hidden = f.type.value !== "cover";
+    apField.firstChild.textContent = f.type.value === "move" ? "1칸당 AP" : "소모 AP";
+    f.range.disabled = !f.limited.checked; f.chance.disabled = f.judge.value !== "chance";
+    const self = f.target.value === "self";
+    if (self) f.area.value = "single";
+    f.area.disabled = self; f.count.disabled = f.area.value !== "nearest"; sharedRow.hidden = f.area.value === "single";
+  };
+  [f.type, f.limited, f.judge, f.target, f.area].forEach(el => el.addEventListener("change", sync));
+  openDialog(isNew?"스킬 추가":`${s.name} 편집`, [
+    h("div",{class:"grid2"}, field("스킬 이름",f.name), field("종류",f.type)),
+    field("사용 가능 직업 (쉼표로 구분, 비우면 모든 직업)",f.jobs),
+    h("div",{class:"row"}, jobs.map(j => btn(j, () => { const a = list(); f.jobs.value = (a.includes(j)?a.filter(x=>x!==j):[...a,j]).join(", "); }))),
+    h("div",{class:"grid2"}, apField, field("전투당 횟수 (0=무제한)",f.uses)),
+    coverBox, normalBox, field("설명",f.note)
+  ], "저장", () => {
+    if (!f.name.value.trim()) return "스킬 이름을 입력하세요.";
+    const type = f.type.value;
+    if (type === "normal" && !["none","charge"].includes(f.effect.value) && !parsePower(f.power.value)) return "위력은 8, 1d6, 10+3d6 형식으로 입력하세요.";
+    Object.assign(s, {name:f.name.value.trim(), type, jobs:list(), ap:int(f.ap.value,s.ap,0,99), uses:int(f.uses.value,s.uses,0,99),
+      judge:type==="normal"?f.judge.value:"auto", chance:int(f.chance.value,s.chance,0,100), limited:f.limited.checked, range:int(f.range.value,s.range,0,99),
+      power:parsePower(f.power.value)?f.power.value.trim():"0", effect:type==="normal"?f.effect.value:"none", target:f.target.value, area:type==="normal"&&f.target.value!=="self"?f.area.value:"single", count:int(f.count.value,s.count,1,99), shared:f.shared.checked, includeSelf:f.includeSelf.checked,
+      state:f.state.value, hpCond:f.hpCond.value, hpValue:int(f.hpValue.value,s.hpValue,0,100), atfCond:f.atfCond.value,
+      ready:type==="normal"?f.ready.value:"any", clearReady:type==="normal"&&f.clearReady.checked,
+      coverW:int(f.coverW.value,s.coverW,1,10), coverH:int(f.coverH.value,s.coverH,1,10), note:f.note.value.trim()});
+    if (isNew) S.skills.push(s); UI.armed = {}; commit();
+  }, isNew ? [] : [btn("삭제", () => remove("skills",s), {class:"danger"})]);
+  sync();
+}
+async function copyText(value, area){
+  try { await navigator.clipboard.writeText(value); return true; } catch {}
+  const t = area || h("textarea",{style:"position:fixed;opacity:0"}); if (!area) { t.value = value; document.body.append(t); }
+  t.select(); let ok = false; try { ok = document.execCommand("copy"); } catch {}
+  if (!area) t.remove(); return ok;
+}
+function showText(title, value){
+  const area = h("textarea",{id:"outText",rows:12,readonly:true}); area.value = value;
+  openDialog(title, [h("p",{class:"muted"},"아래 내용을 복사하세요."), area], null, null,
+    [btn("복사", async () => $("dlgErr").textContent = await copyText(value, area) ? "복사했습니다." : "선택된 글을 직접 복사해 주세요.")]);
+  area.select();
+}
+async function exportData(){
+  const copy = JSON.parse(JSON.stringify(S));
+  for (const c of copy.chars) if (c.standing?.startsWith("file:")) {
+    const held = STAND[c.standing.slice(5)];
+    c.standing = held ? await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => res(""); r.readAsDataURL(held.blob); }) : "";
+  }
+  showText("데이터 내보내기", JSON.stringify(copy));
+}
+function importData(){
+  const area = h("textarea",{id:"inText",rows:10,placeholder:"내보내기로 복사한 내용을 붙여 넣으세요."});
+  openDialog("데이터 불러오기", [area], "불러오기", () => {
+    try { S = normalize(JSON.parse(area.value)); } catch { return "읽을 수 없는 데이터입니다."; }
+    UI.armed = {}; UI.focus = {}; UI.zoom = null; commit(); loadStanding(); loadDecor();
+  });
+}
+
+/* ───────── 격자판 ───────── */
+let cell = 48;
+function fitCell(){
+  const b = $("board");
+  return Math.max(28, Math.min(72, Math.floor(Math.min((b.clientWidth-26)/S.room.cols, (b.clientHeight-26)/S.room.rows))));
+}
+/* ── 맞닿은 엄폐물은 하나의 모양으로 그린다. 데이터는 각각 따로 유지 ── */
+const touching = (a,b) =>
+  ((a.x+a.w === b.x || b.x+b.w === a.x) && a.y < b.y+b.h && b.y < a.y+a.h) ||
+  ((a.y+a.h === b.y || b.y+b.h === a.y) && a.x < b.x+b.w && b.x < a.x+a.w);
+function coverGroups(list){
+  const left = [...list], groups = [];
+  while (left.length) {
+    const group = [left.shift()];
+    for (let i=0; i<group.length; i++)
+      for (let j=left.length-1; j>=0; j--) if (touching(group[i], left[j])) group.push(...left.splice(j,1));
+    groups.push(group);
+  }
+  return groups;
+}
+/* 칸 모음의 바깥 테두리를 따라 선분을 이은 뒤, 안쪽으로 inset만큼 들여 모서리가 둥근 경로를 만든다 */
+function outlinePath(group, size, inset=3, radius=4){
+  const cells = new Set();
+  for (const c of group) for (let j=0; j<c.h; j++) for (let i=0; i<c.w; i++) cells.add(`${c.x+i},${c.y+j}`);
+  const edges = new Map();
+  const add = (x,y,dx,dy) => { const k = `${x},${y}`; if (!edges.has(k)) edges.set(k,[]); edges.get(k).push({x,y,dx,dy}); };
+  for (const k of cells) {
+    const [x,y] = k.split(",").map(Number), open = (i,j) => !cells.has(`${x+i},${y+j}`);
+    if (open(0,-1)) add(x,y,1,0);
+    if (open(1,0)) add(x+1,y,0,1);
+    if (open(0,1)) add(x+1,y+1,-1,0);
+    if (open(-1,0)) add(x,y+1,0,-1);
+  }
+  const take = (k, prev) => {
+    const list = edges.get(k); if (!list) return null;
+    /* 한 꼭짓점에서 길이 갈리면 오른쪽으로 꺾는 선분을 고른다 */
+    const i = Math.max(0, list.findIndex(e => prev && e.dx === -prev.dy && e.dy === prev.dx));
+    const [e] = list.splice(i,1); if (!list.length) edges.delete(k); return e;
+  };
+  let d = "";
+  while (edges.size) {
+    const loop = []; let e = take(edges.keys().next().value);
+    while (e) { loop.push(e); e = take(`${e.x+e.dx},${e.y+e.dy}`, e); }
+    const pts = loop.flatMap((out,i) => {
+      const prev = loop[(i-1+loop.length) % loop.length];
+      if (prev.dx === out.dx && prev.dy === out.dy) return [];
+      return [{x:out.x*size + (-prev.dy-out.dy)*inset, y:out.y*size + (prev.dx+out.dx)*inset}];
+    });
+    pts.forEach((p,i) => {
+      const toward = q => { const len = Math.hypot(q.x-p.x, q.y-p.y), k = Math.min(radius, len/2)/len; return `${p.x+(q.x-p.x)*k} ${p.y+(q.y-p.y)*k}`; };
+      d += `${i?"L":"M"}${toward(pts[(i-1+pts.length) % pts.length])}Q${p.x} ${p.y} ${toward(pts[(i+1) % pts.length])}`;
+    });
+    d += "Z";
+  }
+  return d;
+}
+function svg(tag, attrs, ...kids){
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
+  el.append(...kids); return el;
+}
+function rangeArt(cells){
+  return svg("svg", {id:"rangeArt", width:S.room.cols*cell, height:S.room.rows*cell, "aria-hidden":"true"},
+    svg("defs", {}, svg("pattern", {id:"hatch", width:10, height:10, patternUnits:"userSpaceOnUse", patternTransform:"rotate(-45)"},
+      svg("rect", {class:"cv-bg", width:5, height:10}), svg("rect", {class:"cv-stripe", x:5, width:5, height:10}))),
+    svg("path", {d:outlinePath(cells, cell)}));
+}
+const place = (el, x, y, w, hh) => Object.assign(el.style, {left:x*cell+"px", top:y*cell+"px", width:w*cell+"px", height:hh*cell+"px"});
+/* 이동 연출: 다시 그리기 전 화면에 보이던 자리(칸 단위)에서 새 자리까지 미끄러진다 */
+const stillMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function shownSpots(){
+  const g = $("grid").getBoundingClientRect();
+  return new Map([...$("grid").querySelectorAll(".tok:not(.cover)")].map(el => {
+    const r = el.getBoundingClientRect();
+    return [el.dataset.id, {x:(r.left-g.left)/cell, y:(r.top-g.top)/cell}];
+  }));
+}
+function slide(el, from, to){
+  if (!from || stillMotion.matches) return;
+  const dx = from.x - to.x, dy = from.y - to.y, dist = Math.hypot(dx,dy);
+  if (dist < .05) return;
+  el.animate([{transform:`translate(${dx*cell}px, ${dy*cell}px)`, zIndex:4}, {transform:"translate(0, 0)", zIndex:4}],
+    {duration:Math.min(700, 220 + 70*dist), easing:"ease-in-out"});
+}
+/* 전투 연출: cast = 스킬 사용자가 좌우로 흔들림, hit = 맞은 토큰이 테마색으로 깜빡임.
+   연출 중에 화면을 다시 그려도 이어지도록 시작 시각을 기억한다 */
+const FX = [];
+const HARM = ["damage","atfBreak","mental"];
+function playFxLocal(id, kind, delay=0, data){
+  const i = FX.findIndex(f => f.id === id && f.kind === kind); if (i >= 0) FX.splice(i,1);
+  FX.push({...data, id, kind, delay, at:performance.now() + delay, ms:{cast:450, hit:700, change:1600}[kind], fresh:true});
+}
+/* 스킬로 바뀐 수치: 토큰 위의 숫자와 체력바 */
+function playChange(t, s, before, p){
+  if (!p) return;
+  const san = s.effect === "mental" || s.effect === "restore";
+  const amount = Math.abs(san ? t.mp - before.mp : t.hp + t.atf - before.hp - before.atf);
+  if (!amount && !secret(t)) return;
+  playFx(t.id, "change", 250, {san, up:["heal","shield","restore"].includes(s.effect), amount, rolled:p.total,
+    from:{hp:before.hp, atf:before.atf}, to:{hp:t.hp, atf:t.atf}});
+}
+function showChange(f, el, timing){
+  const c = charById(f.id), foe = c.side === "enemy" && !isGM(), hidden = foe && !S.room.showEnemy;
+  /* 수치를 숨긴 적은 전투 로그에도 나오는 굴림값만 보여준다 */
+  const amount = hidden ? f.rolled : f.amount;
+  if (amount && !(f.san && foe)) {
+    const text = h("b",null,`${f.san ? "SAN " : ""}${f.up ? "+" : "-"}${amount}`);
+    const layer = h("div",{class:"float" + (f.up ? " up" : "") + (c.y ? "" : " top"), "aria-hidden":"true"}, text);
+    place(layer, c.x, c.y, c.w, c.h); $("grid").append(layer);
+    const y = k => stillMotion.matches ? "none" : `translateY(${k*cell}px)`;
+    text.animate([{opacity:0, transform:y(.25), offset:0}, {opacity:1, transform:y(0), offset:.12},
+      {opacity:1, transform:y(-.2), offset:.72}, {opacity:0, transform:y(-.45), offset:1}], {...timing, fill:"both"}).onfinish = () => layer.remove();
+  }
+  const gauge = el.querySelector(".hp");
+  if (!gauge || f.san) return;
+  /* 바뀐 만큼을 흰색으로 먼저 보여준 뒤 반영: 줄면 흰 부분이 줄어들고, 늘면 흰 부분이 제 색이 된다 */
+  const all = c.hpMax + c.atfMax, pct = v => v / all * 100 + "%", css = getComputedStyle(document.documentElement);
+  const color = k => css.getPropertyValue(k).trim(), seg = (left, width, bg) => ({left:pct(left), width:pct(width), backgroundColor:bg});
+  const {hp:h0, atf:a0} = f.from, {hp:h1, atf:a1} = f.to, red = color("--hp"), orange = color("--atf"), white = "#ffffff";
+  const tracks = [
+    [seg(0, h0, red), seg(0, f.up ? h0 : h1, red), seg(0, f.up ? h0 : h1, red)],
+    [seg(h0, a0, orange), seg(h1, f.up ? Math.min(a0, a1) : a1, orange), seg(h1, f.up ? Math.min(a0, a1) : a1, orange)]
+  ];
+  if (f.up) {
+    const start = h1 > h0 ? h0 : h0 + a0, gain = h1 > h0 ? h1 - h0 : a1 - a0;
+    tracks.push([seg(start, 0, white), seg(start, gain, white), seg(start, gain, h1 > h0 ? red : orange)]);
+  } else tracks.push([seg(h1 + a1, 0, white), seg(h1 + a1, h0 + a0 - h1 - a1, white), seg(h1 + a1, 0, white)]);
+  const parts = tracks.map(([old, mark, done]) => {
+    const part = h("i"); gauge.append(part);
+    part.animate([{...old, offset:0}, {...mark, offset:.001}, {...mark, offset:.55}, {...done, offset:1}], {...timing, fill:"both"})
+      .onfinish = () => { parts.forEach(i => i.remove()); gauge.classList.remove("changing"); };
+    return part;
+  });
+  gauge.classList.add("changing");
+}
+function applyFx(){
+  const now = performance.now();
+  for (let i = FX.length-1; i >= 0; i--) if (now >= FX[i].at + FX[i].ms) FX.splice(i,1);
+  const toks = [...$("grid").querySelectorAll(".tok:not(.cover)")];
+  for (const f of FX) {
+    const el = toks.find(t => t.dataset.id === f.id); if (!el) continue;
+    const timing = {duration:f.ms, delay:f.at - now};
+    f.fresh = false;
+    if (f.kind === "change") { showChange(f, el, timing); continue; }
+    if (f.kind === "cast") {
+      if (stillMotion.matches) continue;
+      /* 토큰의 자리(이동 연출의 기준)는 두고 안쪽 요소만 흔든다 */
+      const d = Math.min(14, Math.max(5, cell*.2));
+      for (const part of el.children) part.animate([0,-1,1,-.7,.7,0].map(k => ({translate:`${k*d}px 0`})), timing);
+      continue;
+    }
+    const light = h("i",{class:"hit-flash"}), art = charById(f.id)?.token;
+    if (art) for (const p of ["-webkit-mask-image","mask-image"]) light.style.setProperty(p, `url("${art}")`);
+    el.querySelector(".face").append(light); el.classList.add("hit");
+    const steps = stillMotion.matches ? [[0,0],[1,.3],[0,1]] : [[0,0],[1,.1],[1,.3],[0,.45],[1,.55],[1,.75],[0,1]];
+    light.animate(steps.map(([opacity,offset]) => ({opacity,offset})), timing).onfinish = () => { light.remove(); el.classList.remove("hit"); };
+  }
+}
+/* 전투 로그의 좌표를 누르면 그 칸이 잠깐 깜빡인다 */
+let PING = null;
+function pingTile(x, y, w=1, hh=1){
+  if (x < 0 || y < 0 || x >= S.room.cols || y >= S.room.rows) return toast("지금 격자판 밖의 좌표입니다.");
+  PING = {x, y, w:Math.min(w, S.room.cols-x), h:Math.min(hh, S.room.rows-y), at:performance.now()};
+  drawPing()?.scrollIntoView({block:"nearest", inline:"nearest"});
+}
+function drawPing(){
+  $("grid").querySelector(".ping")?.remove();
+  const ms = 1800, age = PING ? performance.now() - PING.at : ms;
+  if (age >= ms || PING.x >= S.room.cols || PING.y >= S.room.rows) return null;
+  const el = h("div", {class:"ping", "aria-hidden":"true"});
+  place(el, PING.x, PING.y, PING.w, PING.h); $("grid").append(el);
+  const steps = stillMotion.matches ? [[1,0],[1,.85],[0,1]] : [[0,0],[1,.08],[1,.2],[.1,.32],[1,.42],[1,.54],[.1,.66],[1,.76],[1,.88],[0,1]];
+  el.animate(steps.map(([opacity,offset]) => ({opacity,offset})), {duration:ms, delay:-age, fill:"both"}).onfinish = () => el.remove();
+  return el;
+}
+function renderGrid(){
+  if (CUT.busy) return;
+  const from = shownSpots();   // 칸 크기를 바꾸기 전에 기록
+  const G = $("grid"), a = armedInfo(), f = focused();
+  const hadFocus = G.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  cell = UI.zoom ?? fitCell();
+  G.style.setProperty("--cell", cell+"px"); G.style.width = S.room.cols*cell+"px"; G.style.height = S.room.rows*cell+"px";
+  G.replaceChildren(); G.classList.toggle("tiny", cell < 36);
+  G.classList.toggle("placing", !!a && isPlacing(a.s));
+  const area = new Map();   // 범위 표시를 할 칸
+  const shade = (x,y) => area.set(`${x},${y}`, {x,y,w:1,h:1});
+  if (a && a.s.type === "move") {
+    /* 남은 AP로 옮겨 갈 수 있는 칸 */
+    const cells = new Set();
+    for (let y=0; y<=S.room.rows-a.c.h; y++) for (let x=0; x<=S.room.cols-a.c.w; x++)
+      if (!placementError(a.c,a.s,{x,y}))
+        for (let j=0; j<a.c.h; j++) for (let i=0; i<a.c.w; i++) cells.add(`${x+i},${y+j}`);
+    cells.forEach(k => shade(...k.split(",").map(Number)));
+  }
+  if (a && needsTarget(a.s) && a.s.limited) {
+    for (let y=0; y<S.room.rows; y++) for (let x=0; x<S.room.cols; x++)
+      if (distance(a.c, {x,y,w:1,h:1}) <= a.s.range) shade(x,y);
+  }
+  const walls = S.covers.filter(c => c.x !== null);
+  const groups = [...new Set(walls.map(c => hexColor(c.color)))].flatMap(color => coverGroups(walls.filter(c => hexColor(c.color) === color)));
+  const tiles = walls.flatMap(c => Array.from({length:c.w*c.h}, (_,i) => ({x:c.x + i%c.w, y:c.y + Math.floor(i/c.w), color:hexColor(c.color)})));
+  tiles.forEach(t => area.delete(`${t.x},${t.y}`));   // 엄폐물 칸에는 범위를 겹쳐 그리지 않는다
+  if (area.size) G.append(rangeArt([...area.values()]));
+  for (const t of tiles) {
+    const d = h("div",{class:"cover-tile" + (t.color === COVER_RED ? "" : " solid")});
+    place(d,t.x,t.y,1,1); d.style.setProperty("--cc", t.color); G.append(d);
+  }
+  /* 한 덩어리 안에서 같은 이름은 가장 큰 조각에 한 번만 적는다 */
+  const named = new Set(groups.flatMap(g => [...new Map(g.filter(c => !c.hideName).sort((a,b) => a.w*a.h - b.w*b.h).map(c => [c.name, c.id])).values()]));
+  for (const e of placed()) {
+    const kind = kindOf(e), hidden = kind==="enemy" && !isGM() && !S.room.showEnemy;
+    const cls = ["tok", kind, e.token && "art", canMove() && "movable", kind!=="cover" && e.hp<=0 && !hidden && "down",
+      kind==="pc" && S.chars.some(o => o.side==="enemy" && o.x!==null && overlap(e,o)) && "stacked",
+      f && f.id===e.id && "focus", a && a.c.id===e.id && "caster",
+      a && needsTarget(a.s) && kind!=="cover" && !casterError(a.c,a.s) && !targetError(a.c,a.s,e) && "valid"].filter(Boolean).join(" ");
+    const face = h("div",{class:"face"}, e.token ? h("img",{src:e.token,alt:""}) : kind==="cover" ? named.has(e.id) && h("span",null,e.name) : [...e.name][0] || "?");
+    const el = h("div",{class:cls, tabindex:0, role:"button", "data-id":e.id, title:e.hideName ? null : `${e.name} ${sizeText(e)}`, "aria-label":`${e.name}, ${SIDE[kind]}, 가로 ${e.x+1} 세로 ${e.y+1}`,
+      onkeydown:ev => tokenKey(ev, e.id)}, face,
+      kind!=="cover" && h("span",{class:"nm"},e.name),
+      kind!=="cover" && !hidden && h("span",{class:"hp",style:gaugeVars(e)}));
+    place(el,e.x,e.y,e.w,e.h); G.append(el);
+    if (kind !== "cover") slide(el, from.get(e.id), e);
+  }
+  if (a && isPlacing(a.s) && a.pos) {
+    const body = footprint(a.c,a.s), origin = a.s.type==="move" && a.pos.x===a.c.x && a.pos.y===a.c.y;
+    const g = h("div",{id:"preview", class:origin?"idle":placementError(a.c,a.s,a.pos)?"bad":""}, h("span",null,`AP ${placeCost(a.c,a.s,a.pos)}`));
+    place(g, a.pos.x, a.pos.y, body.w, body.h); G.append(g);
+  }
+  applyFx();
+  drawPing();
+  if (hadFocus) G.querySelector(`[data-id="${CSS.escape(hadFocus)}"]`)?.focus({preventScroll:true});
+  placePop();
+}
+function select_(id){
+  const e = entById(id);
+  UI.focus[viewer] = e && (e.side || isGM()) ? id : null;
+  render();
+}
+/* 지금 선택한 대상의 정보 팝업을 연다 */
+function openPop(){
+  if (!focused()) return;
+  UI.pop[viewer] = UI.focus[viewer]; renderPop();
+}
+let lastClick = null;
+/* 같은 칸을 빠르게 두 번 누르면 더블클릭. 두 번째에는 겹친 토큰을 넘기지 않고 첫 번째에 선택한 대상을 연다 */
+function tapCell(x,y){
+  const now = performance.now(), twice = lastClick && lastClick.viewer === viewer && lastClick.x === x && lastClick.y === y && now - lastClick.at < 500;
+  lastClick = twice ? null : {viewer, x, y, at:now};
+  const f = focused();
+  if (twice && f && f.x !== null && overlap(f, {x,y,w:1,h:1})) openPop(); else clickCell(x,y);
+}
+/* 한 칸에 여러 토큰이 있으면 누를 때마다 다음 토큰으로 넘어간다 */
+function clickCell(x,y){
+  const order = {pc:0, enemy:1, cover:2};
+  let list = placed().filter(e => overlap(e,{x,y,w:1,h:1})).sort((p,q) => order[kindOf(p)]-order[kindOf(q)]);
+  const a = armedInfo();
+  if (a && needsTarget(a.s)) {
+    if (!list.some(e => e.side)) return;
+    list = list.filter(e => e.side);
+    const ok = list.filter(e => !targetError(a.c,a.s,e)); if (ok.length) list = ok;
+  }
+  const i = list.findIndex(e => e.id === UI.focus[viewer]);
+  select_(list.length ? list[(i+1) % list.length].id : null);
+}
+function move(e, x, y){
+  if (x === e.x && y === e.y) return;
+  const err = placeError(e,x,y);
+  if (err) return toast(err);
+  e.x = x; e.y = y; commit();
+}
+function tokenKey(ev, id){
+  const e = entById(id), d = ARROWS[ev.key], a = armedInfo();
+  if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); if (UI.focus[viewer] === id) openPop(); else select_(id); }
+  else if (d && canMove() && !(a && isPlacing(a.s))) { ev.preventDefault(); move(e, e.x+d[0], e.y+d[1]); }
+}
+const ARROWS = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+/* GM 전용: 선택한 엄폐물 복사·붙여넣기·삭제 */
+const selectedCover = () => { const e = focused(); return isGM() && e && !e.side ? e : null; };
+function pasteCover(){
+  const src = UI.clip, at = UI.hover || src;
+  const body = {id:uid(), name:src.name, hideName:src.hideName, color:src.color, w:src.w, h:src.h, requested:false, x:null, y:null};
+  /* 마우스가 가리키는 칸(없으면 원본 자리)에서 가장 가까운 빈자리 */
+  let best = null, score = Infinity;
+  for (let y=0; y<=S.room.rows-body.h; y++) for (let x=0; x<=S.room.cols-body.w; x++) {
+    const d = at.x === null ? 0 : (x-at.x)**2 + (y-at.y)**2;
+    if (d < score && !placeError(body,x,y)) { best = {x,y}; score = d; }
+  }
+  if (!best) return toast("붙여넣을 빈자리가 없습니다.");
+  S.covers.push({...body, ...best}); UI.focus[viewer] = body.id; commit();
+}
+function coverKey(ev){
+  if (!isGM() || ev.target.closest("input,select,textarea")) return false;
+  const c = selectedCover(), mod = (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey;
+  /* 한글 입력 상태에서도 동작하도록 ev.code로 판별. 글자를 드래그해 둔 경우의 복사는 그대로 둔다 */
+  if (mod && ev.code === "KeyC" && c && !String(getSelection())) {
+    UI.clip = {name:c.name, hideName:c.hideName, color:c.color, w:c.w, h:c.h, x:c.x, y:c.y}; toast(`${c.name}${objectParticle(c.name)} 복사했습니다.`);
+  } else if (mod && ev.code === "KeyV" && UI.clip) {
+    if (!ev.repeat) pasteCover();
+  } else if (!mod && (ev.key === "Delete" || ev.key === "Backspace") && c) {
+    S.covers = S.covers.filter(o => o.id !== c.id); delete UI.focus[viewer]; commit(); toast(`${c.name}${objectParticle(c.name)} 삭제했습니다.`);
+  } else return false;
+  ev.preventDefault(); return true;
+}
+/* 배치 모드의 예상 자리 지정 */
+function setSpot(x, y){
+  const a = armedInfo(), body = footprint(a.c,a.s);
+  const next = {x:Math.min(S.room.cols-body.w, Math.max(0,x)), y:Math.min(S.room.rows-body.h, Math.max(0,y))};
+  if (a.pos && a.pos.x === next.x && a.pos.y === next.y) return;
+  UI.armed[viewer].pos = next; renderGrid(); renderAction();
+}
+function pointSpot(p){
+  const a = armedInfo(), body = footprint(a.c,a.s);
+  setSpot(p.x - Math.floor((body.w-1)/2), p.y - Math.floor((body.h-1)/2));
+}
+let drag = null;
+$("grid").addEventListener("pointermove", ev => { UI.hover = cellAt(ev); });
+$("grid").addEventListener("pointerleave", () => { UI.hover = null; });
+const cellAt = ev => { const r = $("grid").getBoundingClientRect(); return {x:Math.floor((ev.clientX-r.left)/cell), y:Math.floor((ev.clientY-r.top)/cell)}; };
+$("grid").addEventListener("pointerdown", ev => {
+  if (ev.button !== 0) return;
+  const p = cellAt(ev), a = armedInfo();
+  if (a && isPlacing(a.s)) { ev.preventDefault(); drag = {placing:true, pointer:ev.pointerId}; return pointSpot(p); }
+  const under = canMove() ? placed().filter(e => overlap(e,{...p,w:1,h:1})) : [];
+  const topId = ev.target.closest(".tok")?.dataset.id;
+  const e = under.find(e => e.id === UI.focus[viewer]) || under.find(e => e.id === topId) || under[0];
+  drag = {id:e?.id, start:p, sx:ev.clientX, sy:ev.clientY, moved:false, pointer:ev.pointerId};
+});
+window.addEventListener("pointermove", ev => {
+  if (!drag || ev.pointerId !== drag.pointer) return;
+  if (drag.placing) { if (armedInfo()) pointSpot(cellAt(ev)); return; }
+  if (!drag.id) return;
+  if (!drag.moved && Math.hypot(ev.clientX-drag.sx, ev.clientY-drag.sy) < 6) return;
+  drag.moved = true; ev.preventDefault();
+  $("pop").hidden = true; $("lead").firstElementChild.setAttribute("points", "");
+  const e = entById(drag.id), p = cellAt(ev);
+  drag.to = {x:e.x+p.x-drag.start.x, y:e.y+p.y-drag.start.y};
+  let g = $("ghost"); if (!g) { g = h("div",{id:"ghost"}); $("grid").append(g); }
+  place(g, drag.to.x, drag.to.y, e.w, e.h); g.classList.toggle("bad", !!placeError(e, drag.to.x, drag.to.y));
+});
+window.addEventListener("pointerup", ev => {
+  if (!drag || ev.pointerId !== drag.pointer) return;
+  const d = drag; drag = null; $("ghost")?.remove();
+  if (d.placing) return;
+  if (d.moved) { const e = entById(d.id); if (e && d.to) move(e, d.to.x, d.to.y); placePop(); }
+  else if (Math.hypot(ev.clientX-d.sx, ev.clientY-d.sy) < 6) tapCell(d.start.x, d.start.y);
+});
+window.addEventListener("pointercancel", () => { drag = null; $("ghost")?.remove(); placePop(); });
+
+function renderAction(){
+  const A = $("action"), a = armedInfo();
+  A.hidden = !a; if (!a) return;
+  const {c, s, pos} = a;
+  let title, detail, err, run;
+  if (isPlacing(s)) {
+    const cost = placeCost(c,s,pos);
+    title = `${c.name} · ${s.name}`;
+    detail = [`예상 소모 AP ${cost}`, `남은 AP ${c.ap}${cost<=c.ap?` → ${c.ap-cost}`:""}`, pos && `가로 ${pos.x+1}, 세로 ${pos.y+1}`, "칸을 누르거나 방향키로 선택"];
+    err = placementError(c,s,pos); run = () => applyPlacement(c,s,pos);
+  } else {
+    const f = focused(), t = f && f.side ? f : null;
+    title = `${c.name} · ${s.name} → ${t?t.name:"대상 미선택"}`;
+    detail = [judgeText(s,c), `AP ${s.ap}`, t && t.x !== null && `거리 ${distance(c,t)}${s.limited?` / 사거리 ${s.range}`:""}`];
+    err = casterError(c,s) || targetError(c,s,t); run = () => useSkill(c,s,t);
+  }
+  A.replaceChildren(
+    h("div",{class:"msg"}, h("b",null,title), h("div",{class:"muted"}, detail.filter(Boolean).join(" · ")), err && h("div",{class:"why"},err)),
+    btn("취소", () => { delete UI.armed[viewer]; render(); }),
+    btn("적용", () => { const fail = run(); if (fail) toast(fail); }, {class:"primary", id:"useBtn", disabled:!!err}));
+}
+
+/* ───────── 토큰 옆 주시 대상 팝업 ───────── */
+function renderPop(){
+  /* 한 번 클릭은 선택만, 팝업은 더블클릭. 선택이 바뀌거나 풀리면 닫힌다 */
+  if (UI.pop[viewer] !== UI.focus[viewer]) delete UI.pop[viewer];
+  const P = $("pop"), e = UI.pop[viewer] ? focused() : null, a = armedInfo();
+  P.replaceChildren();
+  /* 자리를 고르는 중(이동·엄폐물)에는 칸을 가리지 않도록 숨긴다 */
+  if (!e || e.x === null || UI.edit || (a && isPlacing(a.s)) || (!e.side && !isGM())) { P.dataset.id = ""; return placePop(); }
+  P.dataset.id = e.id;
+  P.append(btn("✕", () => { delete UI.pop[viewer]; if (!a) UI.focus[viewer] = null; render(); }, {class:"close", "aria-label":"닫기"}));   // 대상 지정 중에는 선택을 남긴다
+  if (!e.side) {
+    P.append(h("div",{class:"who"}, pic(e,""), h("div",null, h("h3",null,e.name), h("span",{class:"tag cover"},"엄폐물"), h("div",{class:"muted"},`크기 ${sizeText(e)}`))),
+      h("label",{class:"c"}, h("input",{type:"checkbox",id:"vHideQuick",checked:e.hideName,onchange:ev => { e.hideName = ev.target.checked; commit(); }}), h("span",null,"격자판에서 이름 숨기기")),
+      colorPicker("vColorQuick", hexColor(e.color), v => { e.color = v; commit(); }).el,
+      btn("편집·삭제", () => editCover(e)),
+      h("p",{class:"muted",style:"margin:0"},"Ctrl+C 복사 · Ctrl+V 마우스 위치에 붙여넣기 · Delete 삭제 (Mac은 ⌘)"));
+    return placePop();
+  }
+  const hidden = e.side==="enemy" && !isGM() && !S.room.showEnemy;
+  P.append(...charSheet(e, hidden).filter(Boolean));
+  if (isGM()) {
+    const f = {hp:num("qHp",e.hp), atf:num("qAtf",e.atf), mp:num("qMp",e.mp), ap:num("qAp",e.ap,0,99)};
+    const details = h("details",{open:UI.adjust}, h("summary",null,"GM 수치 조정"), h("div",null,
+      h("div",{class:"grid2"}, field("HP",f.hp), field("AT필드",f.atf), field("SAN",f.mp), field("남은 AP",f.ap)),
+      h("div",{class:"row"}, btn("수치 적용", () => {
+        const next = {hp:int(f.hp.value,e.hp,0,e.hpMax), atf:int(f.atf.value,e.atf,0,e.atfMax), mp:int(f.mp.value,e.mp,0,e.mpMax), ap:int(f.ap.value,e.ap,0,99)};
+        const names = {hp:"HP",atf:"AT필드",mp:"SAN",ap:"AP"};
+        const changed = Object.fromEntries(Object.keys(next).filter(k => next[k] !== e[k]).map(k => [k, `${names[k]} ${e[k]} → ${next[k]}`]));
+        if (!Object.keys(changed).length) return;
+        Object.assign(e,next);
+        const shown = Object.keys(names).filter(k => !((k === "ap" || k === "mp") && isFoe(e))).map(k => changed[k]).filter(Boolean);
+        if (shown.length && !secret(e)) addLog(`[GM] ${e.name} ${shown.join(", ")}`);
+        commit();
+      }), btn("전체 편집", () => editChar(e)))));
+    details.addEventListener("toggle", () => { UI.adjust = details.open; placePop(); });
+    P.append(details);
+  }
+  placePop();
+}
+/* 오른쪽 → 왼쪽 → 아래 → 위 순서로 잘리지 않는 자리를 고르고, 토큰에서 선을 긋는다.
+   좌우 패널을 가리지 않도록 가로는 가운데 영역(lo~hi) 안에서만 잡는다 */
+function popSpot(r, w, hh, lo, hi, vh){
+  const gap = 34, pad = 8, y = between(r.top - 30, pad, vh - hh - pad), x = between(r.left + r.width/2 - w/2, lo, hi - w);
+  const spots = {
+    right:{x:r.right + gap, y, room:hi - r.right - gap - w},
+    left:{x:r.left - gap - w, y, room:r.left - gap - w - lo},
+    bottom:{x, y:r.bottom + gap, room:vh - pad - r.bottom - gap - hh},
+    top:{x, y:r.top - gap - hh, room:r.top - gap - hh - pad}
+  };
+  const side = Object.keys(spots).find(k => spots[k].room >= 0) || Object.keys(spots).reduce((a,b) => spots[a].room >= spots[b].room ? a : b);
+  const p = spots[side];
+  return {side, x:between(p.x, lo, hi - w), y:between(p.y, pad, vh - hh - pad)};
+}
+function placePop(){
+  const P = $("pop"), line = $("lead").firstElementChild, e = P.dataset.id ? entById(P.dataset.id) : null;
+  const hide = () => { P.hidden = true; line.setAttribute("points", ""); };
+  if (!e || e.x === null || CUT.busy) return hide();
+  const g = $("grid").getBoundingClientRect(), b = $("board").getBoundingClientRect();
+  const r = {left:g.left + e.x*cell, top:g.top + e.y*cell, width:e.w*cell, height:e.h*cell};
+  r.right = r.left + r.width; r.bottom = r.top + r.height;
+  if (r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom) return hide();   // 스크롤로 안 보이는 토큰
+  P.hidden = false;
+  const area = $("center").getBoundingClientRect(), vh = window.innerHeight, w = P.offsetWidth, hh = P.offsetHeight;
+  const {side, x, y} = popSpot(r, w, hh, area.left, area.right, vh);
+  P.style.left = x+"px"; P.style.top = y+"px";
+  const cx = r.left + r.width/2, cy = r.top + r.height/2, inset = 5;
+  const near = between(cy, y + 16, y + hh - 16), mid = between(cx, x + 16, x + w - 16);
+  const points = side === "right" ? [[r.right - inset, cy], [x - 14, near], [x, near]]
+    : side === "left" ? [[r.left + inset, cy], [x + w + 14, near], [x + w, near]]
+    : side === "bottom" ? [[cx, r.bottom - inset], [mid, y]]
+    : [[cx, r.top + inset], [mid, y + hh]];
+  line.setAttribute("points", points.map(p => p.join(",")).join(" "));
+}
+
+/* ───────── 꾸미기 이미지와 적 체력바: 기준 화면 좌표를 지금 창에 맞춰 확대·축소 ───────── */
+const STAGE = {w:1920, h:940};
+function stageNow(){
+  const vw = document.documentElement.clientWidth, vh = window.innerHeight, k = Math.min(vw/STAGE.w, vh/STAGE.h);
+  return {k, x:(vw - STAGE.w*k)/2, y:0};
+}
+/* 포인터를 따라 끌기. 시작 위치에서 움직인 거리(화면 px)를 알려준다 */
+function follow(ev, move, done){
+  const sx = ev.clientX, sy = ev.clientY, id = ev.pointerId;
+  let moved = false;
+  const over = e => {
+    if (e.pointerId !== id) return;
+    if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 3) return;
+    moved = true; move(e.clientX - sx, e.clientY - sy, e);
+  };
+  const end = e => {
+    if (e.pointerId !== id) return;
+    window.removeEventListener("pointermove", over); window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end);
+    if (moved) done();
+  };
+  window.addEventListener("pointermove", over); window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end);
+}
+function renderBars(){
+  const st = stageNow(), foes = S.chars.filter(c => c.side === "enemy");
+  $("bars").replaceChildren(...foes.map((c,i) => {
+    if (c.x === null || (!isGM() && !S.room.showEnemy)) return null;
+    let at = c.bar || {x:240, y:150 + i*34};
+    const el = h("div",{class:"foebar" + (isGM() ? " movable" : ""), tabindex:0, "data-id":c.id, "aria-label":`${c.name} HP ${c.hp}/${c.hpMax}, AT필드 ${c.atf}/${c.atfMax}`},
+      h("div",{class:"gauge", style:gaugeVars(c)}, h("i",{class:"g-hp"}), h("i",{class:"g-atf"}), h("b",null,vitalText(c))),
+      h("span",{class:"tip"},c.name));
+    const put = p => { Object.assign(el.style, {left:st.x + p.x*st.k+"px", top:st.y + p.y*st.k+"px", transform:`scale(${st.k})`}); el.classList.toggle("low", st.y + p.y*st.k < 36); };
+    put(at);
+    if (isGM()) el.addEventListener("pointerdown", ev => {
+      if (ev.button) return;
+      ev.preventDefault();
+      const from = at;
+      follow(ev, (dx,dy) => {
+        /* 화면 밖으로 놓쳐 버리지 않도록 가장자리에서 멈춘다 */
+        const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+        at = {x:Math.round(between(from.x + dx/st.k, -st.x/st.k, (vw - st.x)/st.k - 210)), y:Math.round(between(from.y + dy/st.k, 0, vh/st.k - 18))};
+        put(at);
+      }, () => { c.bar = at; commit(); });
+    });
+    return el;
+  }).filter(Boolean));
+}
+
+const DECOR = {};   // id별 blob: 주소. 원본 파일 그대로라서 APNG·GIF가 움직인다
+const decorById = id => S.room.decor.find(d => d.id === id);
+/* 다시 그려도 움직이는 이미지가 처음부터 재생되지 않도록 img 요소를 재사용한다 */
+function renderDecor(){
+  const layer = $("decor"), st = stageNow(), have = new Map([...layer.children].map(el => [el.dataset.id, el]));
+  S.room.decor.forEach((d,i) => {
+    if (!DECOR[d.id]) return;
+    let el = have.get(d.id);
+    if (!el) { el = h("img",{alt:"", draggable:"false", "data-id":d.id}); layer.append(el); }
+    have.delete(d.id);
+    if (el.getAttribute("src") !== DECOR[d.id]) el.src = DECOR[d.id];
+    Object.assign(el.style, {left:st.x + d.x*st.k+"px", top:st.y + d.y*st.k+"px", width:d.w*st.k+"px", height:d.h*st.k+"px", zIndex:i});
+  });
+  have.forEach(el => el.remove());
+  placeSel();
+}
+function placeSel(){
+  const box = $("selbox"), d = UI.edit && UI.picked ? decorById(UI.picked) : null;
+  box.hidden = !d; if (!d) return;
+  const st = stageNow();
+  Object.assign(box.style, {left:st.x + d.x*st.k+"px", top:st.y + d.y*st.k+"px", width:d.w*st.k+"px", height:d.h*st.k+"px"});
+}
+function pickDecor(id){ UI.picked = id; $("ctx").hidden = true; placeSel(); renderEditbar(); }
+async function addDecor(files){
+  let n = 0, failed = 0, unsaved = false;
+  for (const file of files) {
+    if (file.size > 30*1024*1024) { failed++; continue; }
+    const blob = file.type.startsWith("image/") ? file : file.slice(0, file.size, "image/png");   // .apng는 형식이 비어 올 수 있다
+    const url = URL.createObjectURL(blob), im = new Image(); im.src = url;
+    try { await im.decode(); } catch { URL.revokeObjectURL(url); failed++; continue; }
+    const id = uid(), nw = im.naturalWidth || 300, nh = im.naturalHeight || 300, k = Math.min(1, 600/nw, 700/nh);
+    DECOR[id] = url;
+    S.room.decor.push({id, x:40 + n*30, y:80 + n*30, w:Math.max(10, Math.round(nw*k)), h:Math.max(10, Math.round(nh*k))});
+    UI.picked = id; n++;
+    try { await bgStore("readwrite", st => st.put(blob, "decor:"+id)); } catch { unsaved = true; }
+  }
+  commit();
+  if (failed) toast(`${failed}개 파일은 올리지 못했습니다. 30MB 이하의 이미지인지 확인해 주세요.`);
+  else if (unsaved) toast("이미지를 저장하지 못했습니다. 새로고침하면 사라질 수 있습니다.");
+}
+async function loadDecor(){
+  for (const d of S.room.decor) {
+    if (DECOR[d.id]) continue;
+    try { const blob = await bgStore("readonly", st => st.get("decor:"+d.id)); if (blob) DECOR[d.id] = URL.createObjectURL(blob.type ? blob : blob.slice(0, blob.size, "image/png")); } catch {}
+  }
+  renderDecor();
+}
+function removeDecor(id){
+  S.room.decor = S.room.decor.filter(d => d.id !== id);
+  if (DECOR[id]) URL.revokeObjectURL(DECOR[id]);
+  delete DECOR[id]; UI.picked = null; $("ctx").hidden = true;
+  bgStore("readwrite", st => st.delete("decor:"+id)).catch(() => {});
+  commit();
+}
+/* 한 번에 겹쳐 있는 다음 이미지 하나를 넘어간다. 겹친 것이 없으면 맨 앞·맨 뒤로 */
+function orderDecor(id, dir){
+  const list = S.room.decor, i = list.findIndex(d => d.id === id);
+  if (i < 0) return;
+  const [d] = list.splice(i,1);
+  let to = -1;
+  if (dir > 0) { for (let j=i; j<list.length; j++) if (overlap(d, list[j])) { to = j+1; break; } if (to < 0) to = list.length; }
+  else { for (let j=i-1; j>=0; j--) if (overlap(d, list[j])) { to = j; break; } if (to < 0) to = 0; }
+  list.splice(to, 0, d); $("ctx").hidden = true; commit();
+}
+function renderEditbar(){
+  const B = $("editbar");
+  B.hidden = !UI.edit; if (!UI.edit) return;
+  const file = h("input",{id:"decorFile", type:"file", multiple:true, hidden:true, accept:"image/png,image/apng,image/gif,image/webp,image/jpeg,image/svg+xml,.apng",
+    onchange:e => { addDecor([...e.target.files]); e.target.value = ""; }});
+  B.replaceChildren(h("b",null,"배경 편집"), file,
+    btn("이미지 추가", () => file.click(), {class:"primary", id:"decorAdd"}),
+    btn("선택 삭제", () => removeDecor(UI.picked), {class:"danger", id:"decorDel", disabled:!UI.picked}),
+    btn("편집 끝내기", () => setEdit(false), {id:"decorDone"}),
+    h("span",{class:"muted"},"끌어서 이동 · 모서리 점으로 크기(Shift: 비율 자유) · 우클릭으로 순서 · Delete 삭제"));
+}
+function setEdit(on){
+  UI.edit = on && isGM(); UI.picked = null; $("ctx").hidden = true;
+  if (UI.edit) { delete UI.armed[viewer]; delete UI.focus[viewer]; document.activeElement?.blur(); }
+  render();
+}
+$("decor").addEventListener("pointerdown", ev => {
+  if (!UI.edit) return;
+  const d = decorById(ev.target.dataset.id);
+  pickDecor(d ? d.id : null);
+  if (!d || ev.button) return;
+  ev.preventDefault();
+  const x = d.x, y = d.y, k = stageNow().k;
+  follow(ev, (dx,dy) => { d.x = Math.round(x + dx/k); d.y = Math.round(y + dy/k); renderDecor(); }, () => commit());
+});
+$("selbox").addEventListener("pointerdown", ev => {
+  const corner = ev.target.dataset.c, d = decorById(UI.picked);
+  if (!corner || !d || ev.button) return;
+  ev.preventDefault();
+  const from = {...d}, k = stageNow().k, west = corner.includes("w"), north = corner.includes("n");
+  follow(ev, (dx,dy,e) => {
+    let w = Math.max(20, from.w + (west ? -dx : dx)/k), hh = Math.max(20, from.h + (north ? -dy : dy)/k);
+    if (!e.shiftKey) { const r = Math.max(w/from.w, hh/from.h, 20/Math.min(from.w, from.h)); w = from.w*r; hh = from.h*r; }
+    d.w = Math.round(w); d.h = Math.round(hh);
+    d.x = west ? from.x + from.w - d.w : from.x; d.y = north ? from.y + from.h - d.h : from.y;   // 반대쪽 모서리는 고정
+    renderDecor();
+  }, () => commit());
+});
+$("decor").addEventListener("contextmenu", ev => {
+  const id = ev.target.dataset.id;
+  if (!UI.edit || !decorById(id)) return;
+  ev.preventDefault(); pickDecor(id);
+  const M = $("ctx");
+  M.replaceChildren(btn("앞으로 보내기", () => orderDecor(id, 1), {role:"menuitem"}), btn("뒤로 보내기", () => orderDecor(id, -1), {role:"menuitem"}),
+    btn("삭제", () => removeDecor(id), {role:"menuitem", class:"danger"}));
+  M.hidden = false;
+  M.style.left = Math.min(ev.clientX, window.innerWidth - M.offsetWidth - 4)+"px";
+  M.style.top = Math.min(ev.clientY, window.innerHeight - M.offsetHeight - 4)+"px";
+});
+window.addEventListener("pointerdown", ev => { if (!$("ctx").hidden && !$("ctx").contains(ev.target)) $("ctx").hidden = true; }, true);
+function editKey(ev){
+  if (ev.key === "Escape") { if (!$("ctx").hidden) $("ctx").hidden = true; else if (UI.picked) pickDecor(null); else setEdit(false); return; }
+  const d = decorById(UI.picked), a = ARROWS[ev.key];
+  if (!d) return;
+  if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); removeDecor(d.id); }
+  else if (a) { ev.preventDefault(); const step = ev.shiftKey ? 10 : 1; d.x += a[0]*step; d.y += a[1]*step; commit(); }
+}
+
+/* ───────── 우측 패널: 전투 로그 ───────── */
+/* 복사한 HTML은 어디에 붙여도 같은 모양이 되도록 모양을 태그마다 직접 넣는다 */
+const LOG_CELL = "border:1px solid #6b4c15;padding:2px 8px;text-align:left;";
+const LOG_CSS = {
+  rule:"height:0;margin:0 0 10px;border:0;border-top:1px solid #6b4c15",
+  wrap:"background:#000;color:#FEB530;font-family:'IBM Plex Mono','IBM Plex Sans KR',monospace;font-size:13px;line-height:1.6;padding:12px",
+  entry:"margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere",
+  turn:"margin:0 0 10px;padding:2px 8px;background:#FEB530;color:#000;font-weight:700",
+  head:"color:#ffd98f;font-weight:700", sys:"color:#bf8a2b", line:"color:#FEB530",
+  table:"width:100%;max-width:360px;border-collapse:collapse;margin:4px 0;background:#000;font-size:13px;line-height:1.6",
+  th:LOG_CELL+"width:6.5em;white-space:nowrap;font-weight:400;color:#bf8a2b;background:#000",
+  td:LOG_CELL+"font-weight:700;color:#FEB530;background:#000",
+  ok:LOG_CELL+"font-weight:700;background:#FEB530;color:#000",
+  fail:LOG_CELL+"font-weight:700;background:#000;color:#FEB530",
+  tip:"cursor:help;border-bottom:1px dotted"
+};
+/* 두 번째 기록부터 앞에 가로줄을 넣는다 */
+const logList = out => S.log.flatMap((l,i) => [i ? h("hr", out ? {"data-s":"rule"} : null) : null, logEntry(l, out)]).filter(Boolean);
+/* out이면 복사용(모양 직접 지정), 아니면 화면용(class) */
+/* 좌표에 해당하는 토큰의 크기. 크기를 저장하지 않은 이전 로그는 첫 줄의 "이름 · 스킬"로 찾는다 */
+function logSize(l){
+  if (l.size) return l.size;
+  const [who, skill] = l.text.split("\n")[0].split(" · ");
+  const c = S.chars.find(c => c.name === who), s = S.skills.find(s => s.name === skill);
+  if (s?.type === "cover") return [s.coverW, s.coverH];
+  return c ? [c.w, c.h] : [1, 1];
+}
+function logEntry(l, out){
+  const as = name => out ? {"data-s":name} : {class:"log-"+name};
+  /* 이전 형식의 턴 기록도 같은 모양으로 */
+  const old = !l.body && /^── (\d+턴 시작)/.exec(l.text);
+  if (l.kind === "turn" || old) return h("div", as("turn"), old ? old[1] : l.text);
+  const words = text => out ? text : text.split(/(\(\d+, \d+\))/).map(part => {
+    const m = /^\((\d+), (\d+)\)$/.exec(part);
+    return m ? h("button", {type:"button", class:"log-coord", title:"격자판에서 위치 보기", onclick:() => pingTile(m[1]-1, m[2]-1, ...logSize(l))}, part) : part;
+  });
+  const table = t => h("table", out ? as("table") : null, h("tbody", null, tableRows(t).map(([label, value, tip, result]) =>
+    h("tr", null, h("th", {scope:"row", ...(out && as("th"))}, label),
+      h("td", {...(result ? as(result) : out && as("td")), title:tip}, tip ? h("span", as("tip"), value) : value)))));
+  const body = l.body || l.text.split("\n"), plain = !l.body && body.length === 1;
+  return h("div", as("entry"), body.map((b,i) => typeof b !== "string" ? table(b)
+    : h("div", as(plain ? "sys" : i ? "line" : "head"), words(b))));
+}
+function logHtml(){
+  const holder = h("div", null, h("div", {"data-s":"wrap"}, logList(true)));
+  holder.querySelectorAll("[data-s]").forEach(el => { el.setAttribute("style", LOG_CSS[el.dataset.s]); el.removeAttribute("data-s"); });
+  const wrap = holder.firstChild;
+  return [wrap.outerHTML.slice(0, wrap.outerHTML.indexOf(">")+1), ...[...wrap.children].map(e => e.outerHTML), "</div>"].join("\n");
+}
+function renderLog(){
+  const L = $("log");
+  L.replaceChildren(...logList(false));
+  L.scrollTop = L.scrollHeight;
+  $("copyLog").disabled = !S.log.length; $("clearLog").hidden = !isGM();
+}
+/* 시점 버튼: [GM · 적 …]은 GM이 보는 화면, [P1~P4]는 각 플레이어가 보는 화면.
+   온라인 전환 때는 접속한 사람에게 해당하는 묶음만 보여주면 된다 */
+function setView(v, mode="panel"){
+  viewer = v;
+  if (v === "gm") { UI.gmMode = mode; delete UI.armed.gm; }
+  if (v !== "gm" || mode !== "panel") { UI.edit = false; UI.picked = null; $("ctx").hidden = true; }
+  try { localStorage.setItem(KEY+"-viewer", v); localStorage.setItem(KEY+"-gmMode", UI.gmMode); } catch {}
+  render();
+}
+function renderViewersLocal(){
+  const foes = S.chars.filter(c => c.side === "enemy");
+  if (!foes.some(c => c.id === UI.gmMode)) UI.gmMode = "panel";
+  const panel = isGM() && UI.gmMode === "panel";
+  const view = (label, on, go, attrs={}) => btn(label, go, {"aria-pressed":on, ...attrs});
+  $("viewers").replaceChildren(...[
+    panel && btn("배경 편집", () => setEdit(!UI.edit), {id:"editToggle", "aria-pressed":UI.edit}),
+    h("span",null,"테스트 시점"),
+    view("GM", panel, () => setView("gm")),
+    ...foes.map(c => view(`적 ${c.name}`, isGM() && UI.gmMode === c.id, () => setView("gm", c.id), {"data-foe":c.id})),
+    h("span",{class:"sep", "aria-hidden":"true"}),
+    ...["p1","p2","p3","p4"].map((v,i) => view(`P${i+1} ${charById(v).name}`, viewer === v, () => setView(v)))
+  ].filter(Boolean));
+}
+function render(){
+  if (CUT.busy) return;
+  armedInfo();
+  $("roomName").textContent = S.room.name; $("roundLabel").textContent = `${S.room.round}턴`;
+  renderViewers();
+  document.body.classList.toggle("editing", UI.edit);
+  applyBackgrounds(); renderDecor(); renderEditbar(); renderSide(); renderGrid(); renderAction(); renderLog(); renderBars(); renderPop();
+}
+
+$("zoomIn").onclick = () => { UI.zoom = Math.min(96, cell+8); renderGrid(); };
+$("zoomOut").onclick = () => { UI.zoom = Math.max(24, cell-8); renderGrid(); };
+$("zoomFit").onclick = () => { UI.zoom = null; renderGrid(); };
+$("clearLog").onclick = () => openDialog("전투 로그 비우기", [h("p",null,"기록된 로그를 모두 지웁니다.")], "비우기", () => { S.log = []; commit(); });
+$("copyLog").onclick = async () => {
+  const value = logHtml();
+  if (await copyText(value)) toast("전투 로그를 HTML 코드로 복사했습니다."); else showText("전투 로그 HTML", value);
+};
+document.addEventListener("keydown", ev => {
+  if ($("dlg").open || $("layout").open) return;
+  if (UI.edit) return editKey(ev);
+  if (coverKey(ev)) return;
+  const a = armedInfo(), d = ARROWS[ev.key];
+  if (d && a && isPlacing(a.s) && !ev.target.closest("input,select,textarea")) {
+    ev.preventDefault();
+    const from = a.pos || a.c;
+    return setSpot(from.x+d[0], from.y+d[1]);
+  }
+  if (ev.key !== "Escape") return;
+  if (a) delete UI.armed[viewer]; else UI.focus[viewer] = null;
+  render();
+});
+new ResizeObserver(() => { if (S && !drag && UI.zoom === null && fitCell() !== cell) renderGrid(); }).observe($("board"));
+
+$("board").addEventListener("scroll", placePop);
+window.addEventListener("scroll", placePop);
+window.addEventListener("resize", () => { if (!S || CUT.busy) return; $("ctx").hidden = true; renderDecor(); renderBars(); placePop(); });
+
+/* ───────── 온라인(P2P): GM 브라우저가 방장(서버 역할), 플레이어는 같은 방 코드로 접속 ─────────
+   모든 행동은 방장이 한 줄로 받아 최신 상태에서 규칙을 다시 검사한 뒤 실행하므로 동시에 눌러도 충돌하지 않는다 */
+const DEF_PW = {gm:"gm", p1:"pc1", p2:"pc2", p3:"pc3", p4:"pc4"}, MAX_DEVICES = 10;
+const NET = {host:false, peer:null, conns:new Map(), conn:null, role:null, peers:1, ready:false, pics:{}, sig:{}, n:0, fq:Promise.resolve()};
+const pwCfg = () => { try { return {...DEF_PW, ...JSON.parse(localStorage.getItem(KEY+"-pwcfg") || "{}")}; } catch { return {...DEF_PW}; } };
+const gateMsg = t => { $("gateMsg").textContent = t; };
+function gateDone(){ NET.ready = true; $("gate").hidden = true; render(); }
+const bcast = m => NET.conns.forEach(c => c.open && c.send(m));
+const splitS = s => { const pics = {}, {log, ...rest} = s; rest.chars = rest.chars.map(c => { const {profile, token, ...r} = c; pics[c.id] = {profile, token}; return r; }); return {st:rest, log, pics}; };
+const picSig = p => (p.profile||"").length + ":" + (p.token||"").length + ":" + (p.profile||"").slice(-24) + (p.token||"").slice(-24);
+/* 받은 상태를 같은 객체 안에서 갱신한다(열려 있는 화면이 쥔 객체가 끊기지 않도록) */
+function patchS(n){
+  const same = (cur, next) => { const m = new Map(cur.map(x => [x.id,x])); cur.splice(0, cur.length, ...next.map(x => { const o = m.get(x.id); if (!o) return x; for (const k of Object.keys(o)) if (!(k in x)) delete o[k]; return Object.assign(o, x); })); };
+  same(S.chars, n.chars); same(S.covers, n.covers); same(S.skills, n.skills);
+  for (const k of Object.keys(S.room)) if (!(k in n.room)) delete S.room[k];
+  Object.assign(S.room, n.room); S.log = n.log;
+}
+function stateMsg(all){
+  const {st, log, pics} = splitS(S), out = {t:"state", st, log:log.slice(-150)}, ch = {};
+  for (const [id,p] of Object.entries(pics)) { const sg = picSig(p); if (all || NET.sig[id] !== sg) ch[id] = p; if (!all) NET.sig[id] = sg; }
+  if (Object.keys(ch).length) out.pics = ch;
+  return out;
+}
+const broadcast = () => { if (NET.conns.size) bcast(stateMsg(false)); };
+const updatePeers = () => { NET.peers = NET.conns.size + 1; bcast({t:"peers", n:NET.peers}); renderViewers(); };
+const netCut = (c, s, ok) => { if (NET.host) bcast({t:"cut", c:c.id, s:s.id, ok}); };
+function playFx(...a){ playFxLocal(...a); if (NET.host) bcast({t:"fx", a}); }
+/* ── 이미지: 방장이 올린 파일은 접속한 모두에게 원본 그대로 보낸다 ── */
+async function sendFile(conn, k, blob){ conn.send({t:"file", k, type:blob?.type || "", buf:blob ? await blob.arrayBuffer() : null}); }
+const shareFile = (k, blob) => { NET.fq = NET.fq.then(async () => { for (const c of NET.conns.values()) await sendFile(c, k, blob); }).catch(() => {}); };
+const bgStore = (mode, run) => bgStoreRaw(mode, st => run(NET.host ? {put:(b,k) => { shareFile(k, b); return st.put(b,k); }, delete:k => { shareFile(k, null); return st.delete(k); }, get:k => st.get(k)} : st));
+async function applyFile(m){
+  const k = m.k, blob = m.buf ? new Blob([m.buf], {type:m.type || "image/png"}) : null;
+  if (k === "page" || k === "grid") showBg(k, blob);
+  else if (k in CUT_SLOTS) await putCutFile(k, blob);
+  else if (k.startsWith("standing:")) { if (blob) holdStanding(k.slice(9), blob); else delete STAND[k.slice(9)]; }
+  else if (k.startsWith("decor:")) { const id = k.slice(6); if (DECOR[id]) URL.revokeObjectURL(DECOR[id]); if (blob) DECOR[id] = URL.createObjectURL(blob); else delete DECOR[id]; }
+  render();
+}
+/* ── 방장(GM) ── */
+function startHost(code){
+  const peer = NET.peer = new Peer("tbattle-" + code);
+  peer.on("open", () => { ONLINE = NET.host = true; NET.role = viewer = "gm"; UI.gmMode = "panel"; gateDone(); });
+  peer.on("error", e => gateMsg(e.type === "unavailable-id" ? "이 방 코드로 이미 방이 열려 있습니다. 다른 탭·기기에서 GM으로 열었는지 확인하세요." : "연결 오류: " + e.type));
+  peer.on("connection", conn => {
+    conn.on("data", m => hostGot(conn, m));
+    conn.on("close", () => { NET.conns.delete(conn.connectionId); updatePeers(); });
+  });
+}
+async function hostGot(conn, m){
+  if (m.t === "hello") {
+    const cfg = pwCfg(), role = Object.keys(cfg).find(k => k !== "gm" && cfg[k] === m.pw);
+    if (!role) { conn.send({t:"deny", msg:"패스워드가 맞지 않습니다."}); return void setTimeout(() => conn.close(), 400); }
+    if (NET.conns.size >= MAX_DEVICES - 1) { conn.send({t:"deny", msg:`접속 가능한 기기 수(${MAX_DEVICES}대)가 가득 찼습니다.`}); return void setTimeout(() => conn.close(), 400); }
+    conn.role = role; NET.conns.set(conn.connectionId, conn);
+    conn.send({t:"welcome", role}); conn.send(stateMsg(true)); updatePeers();
+    for (const k of await bgStoreRaw("readonly", st => st.getAllKeys()).catch(() => [])) {
+      const b = await bgStoreRaw("readonly", st => st.get(k)).catch(() => null); if (b && conn.open) await sendFile(conn, k, b);
+    }
+  } else if (m.t === "act" && conn.role) {
+    const c = charById(m.c), s = S.skills.find(x => x.id === m.s);
+    let err = "";
+    if (!c || c.id !== conn.role || !s) err = "잘못된 요청입니다.";
+    else if (m.k === "skill") { const t = m.t2 ? entById(m.t2) : null; err = m.t2 && !t ? "대상이 바뀌었습니다. 다시 선택해 주세요." : useSkillLocal(c, s, t) || ""; }
+    else err = applyPlacementLocal(c, s, m.p) || "";
+    conn.send({t:"ack", n:m.n, err});
+  }
+}
+/* ── 플레이어 ── */
+function joinRoom(code, pw){
+  const peer = NET.peer = new Peer();
+  const fail = t => { if (!NET.ready) { gateMsg(t); $("gateGo").disabled = false; } };
+  setTimeout(() => fail("연결 시간이 초과되었습니다. GM이 방을 열었는지, 방 코드가 맞는지 확인하세요."), 20000);
+  peer.on("error", e => fail(e.type === "peer-unavailable" ? "방을 찾을 수 없습니다. 방 코드를 확인하고 GM이 먼저 방을 열었는지 확인하세요." : "연결 오류: " + e.type));
+  peer.on("open", () => {
+    const conn = NET.conn = peer.connect("tbattle-" + code, {reliable:true});
+    conn.on("open", () => conn.send({t:"hello", pw}));
+    conn.on("data", clientGot);
+    conn.on("close", () => { if (NET.ready) toast("GM과 연결이 끊겼습니다. 새로고침해서 다시 들어와 주세요."); else fail("연결이 끊겼습니다."); });
+  });
+}
+function clientGot(m){
+  if (m.t === "welcome") { ONLINE = true; NET.role = viewer = m.role; }
+  else if (m.t === "deny") { gateMsg(m.msg); $("gateGo").disabled = false; }
+  else if (m.t === "state") {
+    Object.assign(NET.pics, m.pics || {});
+    m.st.chars.forEach(c => Object.assign(c, {profile:NET.pics[c.id]?.profile || "", token:NET.pics[c.id]?.token || ""}));
+    patchS(normalize({...m.st, log:m.log}));
+    if (!NET.ready) gateDone(); else render();
+  }
+  else if (m.t === "file") applyFile(m);
+  else if (m.t === "fx") playFxLocal(...m.a);
+  else if (m.t === "cut") { const c = charById(m.c), s = S.skills.find(x => x.id === m.s); if (c && s && S.room.cutin) showCut({caster:c, skill:s, success:!!m.ok}); }
+  else if (m.t === "ack") { if (m.err) toast(m.err); }
+  else if (m.t === "peers") { NET.peers = m.n; renderViewers(); }
+}
+function sendAct(m){
+  if (!NET.conn?.open) return "GM과 연결이 끊겼습니다.";
+  NET.conn.send({t:"act", n:++NET.n, ...m}); delete UI.armed[viewer]; render();
+}
+/* 플레이어의 스킬 사용은 GM에게 요청만 보낸다. 실제 판정은 GM 쪽에서 최신 상태로 다시 검사한다 */
+function useSkill(c,s,t){
+  if (!ONLINE || NET.host) return useSkillLocal(c,s,t);
+  return casterError(c,s) || (isArea(s) ? blockReason(c,s) : targetError(c,s,t)) || sendAct({k:"skill", c:c.id, s:s.id, t2:t && t.id});
+}
+function applyPlacement(c,s,p){
+  if (!ONLINE || NET.host) return applyPlacementLocal(c,s,p);
+  return casterError(c,s) || placementError(c,s,p) || sendAct({k:"place", c:c.id, s:s.id, p});
+}
+function renderViewers(){
+  if (!ONLINE) return renderViewersLocal();
+  const foes = S.chars.filter(c => c.side === "enemy");
+  if (!foes.some(c => c.id === UI.gmMode)) UI.gmMode = "panel";
+  const gm = NET.host, panel = gm && UI.gmMode === "panel";
+  const view = (label, on, go, attrs={}) => btn(label, go, {"aria-pressed":on, ...attrs});
+  $("viewers").replaceChildren(...[
+    panel && btn("배경 편집", () => setEdit(!UI.edit), {id:"editToggle", "aria-pressed":UI.edit}),
+    gm && view("GM", panel, () => setView("gm")),
+    ...(gm ? foes.map(c => view(`적 ${c.name}`, UI.gmMode === c.id, () => setView("gm", c.id), {"data-foe":c.id})) : []),
+    gm && btn("패스워드", editPw),
+    h("span", null, `${gm ? "GM" : charById(viewer)?.name || viewer} · 접속 ${NET.peers}명`)
+  ].filter(Boolean));
+}
+function editPw(){
+  const p = pwCfg(), keys = Object.keys(DEF_PW);
+  openDialog("접속 패스워드", keys.map(k => field(k === "gm" ? "GM (이 기기에서 방을 열 때)" : "PC" + k[1], h("input", {id:"pw_"+k, value:p[k], maxlength:30}))), "저장", () => {
+    const o = {}; for (const k of keys) { o[k] = $("pw_"+k).value.trim(); if (!o[k]) return "비워 둘 수 없습니다."; }
+    if (new Set(Object.values(o)).size < keys.length) return "패스워드는 서로 달라야 합니다.";
+    try { localStorage.setItem(KEY+"-pwcfg", JSON.stringify(o)); } catch {}
+    toast("패스워드를 저장했습니다. 새로 접속하는 사람부터 적용돼요.");
+  });
+}
+function startOnline(){
+  let saved = ""; try { saved = localStorage.getItem(KEY+"-room") || ""; } catch {}
+  $("gateRoom").value = saved;
+  $("gateOff").onclick = () => { $("gate").hidden = true; };
+  const go = () => {
+    const code = $("gateRoom").value.trim().toLowerCase().replace(/[^a-z0-9-]/g, ""), pw = $("gatePw").value.trim();
+    if (typeof Peer === "undefined") return gateMsg("연결 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.");
+    if (!code) return gateMsg("방 코드를 영문 소문자·숫자로 입력하세요.");
+    if (!pw) return gateMsg("패스워드를 입력하세요.");
+    try { localStorage.setItem(KEY+"-room", code); } catch {}
+    $("gateGo").disabled = true; gateMsg("연결 중…");
+    if (pw === pwCfg().gm) startHost(code); else joinRoom(code, pw);
+  };
+  $("gateGo").onclick = go; $("gatePw").onkeydown = e => { if (e.key === "Enter") go(); };
+}
+
+S = load();
+makeNoise();
+render();
+loadBackgrounds();
+loadCutFiles();
+loadStanding();
+loadDecor();
+startOnline();
+</script>
+</body>
+</html>
