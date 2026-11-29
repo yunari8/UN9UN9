@@ -383,7 +383,7 @@ body.editing #decor img{cursor:move;touch-action:none;outline:1px dashed #fff6}
 <div id="gate"><div>
   <h2>TRPG 전투판 입장</h2>
   <p class="muted">GM이 알려준 방 코드와 패스워드를 입력하세요.</p>
-  <input id="gateRoom" placeholder="방 코드 (영문 소문자·숫자)" autocomplete="off">
+  <input id="gateRoom" list="rooms" placeholder="방 코드 (영문 소문자·숫자)" autocomplete="off"><datalist id="rooms"></datalist>
   <input id="gatePw" type="password" placeholder="패스워드" autocomplete="off">
   <button id="gateGo" class="primary" type="button">입장</button>
   <button id="gateOff" type="button">혼자 테스트하기</button>
@@ -392,7 +392,8 @@ body.editing #decor img{cursor:move;touch-action:none;outline:1px dashed #fff6}
 <style>#gate{position:fixed;inset:0;z-index:9999;background:#000e;display:grid;place-items:center}#gate[hidden]{display:none}#gate>div{background:var(--panel);border:1px solid var(--edge);padding:20px;width:min(340px,90vw);display:flex;flex-direction:column;gap:10px}#gateMsg{min-height:1.5em;margin:0}</style>
 <script>
 "use strict";
-const KEY = "trpg-battle-v1";
+const APP = "trpg-battle-v1";
+let KEY = APP;   // 방마다 "trpg-battle-v1-r-방코드"로 바뀐다(상태는 localStorage, 이미지는 IndexedDB)
 const EFFECTS = {damage:"피해 (AT필드→HP)", atfBreak:"AT필드 차감", shield:"AT필드 회복", heal:"HP 회복", mental:"SAN 피해", restore:"SAN 회복", charge:"포지트론 라이플 차징 상태 전환", none:"수치 변화 없음"};
 const TYPES = {normal:"일반", move:"이동", cover:"엄폐물 설치"};
 const JUDGES = {prof:"싱크로율 판정 (1d100 ≤ 싱크로율)", chance:"고정 확률", auto:"자동 성공"};
@@ -2489,7 +2490,7 @@ window.addEventListener("resize", () => { if (!S || CUT.busy) return; $("ctx").h
    모든 행동은 방장이 한 줄로 받아 최신 상태에서 규칙을 다시 검사한 뒤 실행하므로 동시에 눌러도 충돌하지 않는다 */
 const DEF_PW = {gm:"gm", p1:"pc1", p2:"pc2", p3:"pc3", p4:"pc4"}, MAX_DEVICES = 10;
 const NET = {host:false, peer:null, conns:new Map(), conn:null, role:null, peers:1, ready:false, pics:{}, sig:{}, n:0, fq:Promise.resolve()};
-const pwCfg = () => { try { return {...DEF_PW, ...JSON.parse(localStorage.getItem(KEY+"-pwcfg") || "{}")}; } catch { return {...DEF_PW}; } };
+const pwCfg = () => { try { return {...DEF_PW, ...JSON.parse(localStorage.getItem(APP+"-pwcfg") || "{}")}; } catch { return {...DEF_PW}; } };
 const gateMsg = t => { $("gateMsg").textContent = t; };
 function gateDone(){ NET.ready = true; $("gate").hidden = true; render(); }
 const bcast = m => NET.conns.forEach(c => c.open && c.send(m));
@@ -2527,7 +2528,7 @@ async function applyFile(m){
 /* ── 방장(GM) ── */
 function startHost(code){
   const peer = NET.peer = new Peer("tbattle-" + code);
-  peer.on("open", () => { ONLINE = NET.host = true; NET.role = viewer = "gm"; UI.gmMode = "panel"; gateDone(); });
+  peer.on("open", async () => { await useRoom(code); ONLINE = NET.host = true; NET.role = viewer = "gm"; UI.gmMode = "panel"; gateDone(); });
   peer.on("error", e => gateMsg(e.type === "unavailable-id" ? "이 방 코드로 이미 방이 열려 있습니다. 다른 탭·기기에서 GM으로 열었는지 확인하세요." : "연결 오류: " + e.type));
   peer.on("connection", conn => {
     conn.on("data", m => hostGot(conn, m));
@@ -2567,7 +2568,7 @@ function joinRoom(code, pw){
   });
 }
 function clientGot(m){
-  if (m.t === "welcome") { ONLINE = true; NET.role = viewer = m.role; }
+  if (m.t === "welcome") { resetMedia(); ONLINE = true; NET.role = viewer = m.role; }
   else if (m.t === "deny") { gateMsg(m.msg); $("gateGo").disabled = false; }
   else if (m.t === "state") {
     Object.assign(NET.pics, m.pics || {});
@@ -2605,7 +2606,7 @@ function renderViewers(){
     gm && view("GM", panel, () => setView("gm")),
     ...(gm ? foes.map(c => view(`적 ${c.name}`, UI.gmMode === c.id, () => setView("gm", c.id), {"data-foe":c.id})) : []),
     gm && btn("패스워드", editPw),
-    h("span", null, `${gm ? "GM" : charById(viewer)?.name || viewer} · 접속 ${NET.peers}명`)
+    h("span", null, `${gm ? "GM" : charById(viewer)?.name || viewer} · 방 ${NET.code} · 접속 ${NET.peers}명`)
   ].filter(Boolean));
 }
 function editPw(){
@@ -2613,20 +2614,46 @@ function editPw(){
   openDialog("접속 패스워드", keys.map(k => field(k === "gm" ? "GM (이 기기에서 방을 열 때)" : "PC" + k[1], h("input", {id:"pw_"+k, value:p[k], maxlength:30}))), "저장", () => {
     const o = {}; for (const k of keys) { o[k] = $("pw_"+k).value.trim(); if (!o[k]) return "비워 둘 수 없습니다."; }
     if (new Set(Object.values(o)).size < keys.length) return "패스워드는 서로 달라야 합니다.";
-    try { localStorage.setItem(KEY+"-pwcfg", JSON.stringify(o)); } catch {}
+    try { localStorage.setItem(APP+"-pwcfg", JSON.stringify(o)); } catch {}
     toast("패스워드를 저장했습니다. 새로 접속하는 사람부터 적용돼요.");
   });
 }
+/* ── 방마다 따로 저장: 방 코드가 저장 공간의 이름이 된다 ── */
+const idbReq = r => new Promise(res => { r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
+function resetMedia(){
+  for (const o of [BG, DECOR]) for (const k of Object.keys(o)) { if (String(o[k]).startsWith("blob:")) URL.revokeObjectURL(o[k]); delete o[k]; }
+  for (const k of Object.keys(CUT_FILES)) { URL.revokeObjectURL(CUT_FILES[k].url); delete CUT_FILES[k]; }
+  for (const k of Object.keys(STAND)) { URL.revokeObjectURL(STAND[k].url); delete STAND[k]; }
+}
+/* 처음 만드는 방이면 방 코드 없이 쓰던 기존 데이터(상태와 이미지)를 한 번 복사해 시작한다 */
+async function migrateLegacy(){
+  try { if (localStorage.getItem(KEY) || !localStorage.getItem(APP)) return false; localStorage.setItem(KEY, localStorage.getItem(APP)); } catch { return false; }
+  const old = await new Promise(res => { const r = indexedDB.open(APP, 1); r.onupgradeneeded = () => r.result.createObjectStore("files"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
+  if (!old) return true;
+  const st = old.transaction("files").objectStore("files"), [ks, vs] = await Promise.all([idbReq(st.getAllKeys()), idbReq(st.getAll())]);
+  old.close();
+  for (let i = 0; i < (ks || []).length; i++) await bgStoreRaw("readwrite", s => s.put(vs[i], ks[i])).catch(() => {});
+  return true;
+}
+async function useRoom(code){
+  KEY = APP + "-r-" + code; NET.code = code;
+  const copied = await migrateLegacy();
+  resetMedia(); S = load(); UI.focus = {}; UI.armed = {};
+  try { const l = JSON.parse(localStorage.getItem(APP+"-rooms") || "[]"); if (!l.includes(code)) localStorage.setItem(APP+"-rooms", JSON.stringify([...l, code])); } catch {}
+  render(); loadBackgrounds(); loadCutFiles(); loadStanding(); loadDecor();
+  if (copied) toast("기존 테스트 데이터를 이 방으로 복사해 시작했습니다.");
+}
 function startOnline(){
-  let saved = ""; try { saved = localStorage.getItem(KEY+"-room") || ""; } catch {}
+  let saved = ""; try { saved = localStorage.getItem(APP+"-room") || ""; } catch {}
   $("gateRoom").value = saved;
+  try { $("rooms").replaceChildren(...JSON.parse(localStorage.getItem(APP+"-rooms") || "[]").map(r => h("option", {value:r}))); } catch {}
   $("gateOff").onclick = () => { $("gate").hidden = true; };
   const go = () => {
     const code = $("gateRoom").value.trim().toLowerCase().replace(/[^a-z0-9-]/g, ""), pw = $("gatePw").value.trim();
     if (typeof Peer === "undefined") return gateMsg("연결 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.");
     if (!code) return gateMsg("방 코드를 영문 소문자·숫자로 입력하세요.");
     if (!pw) return gateMsg("패스워드를 입력하세요.");
-    try { localStorage.setItem(KEY+"-room", code); } catch {}
+    try { localStorage.setItem(APP+"-room", code); } catch {}
     $("gateGo").disabled = true; gateMsg("연결 중…");
     if (pw === pwCfg().gm) startHost(code); else joinRoom(code, pw);
   };
