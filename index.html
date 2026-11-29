@@ -382,7 +382,7 @@ body.editing #decor img{cursor:move;touch-action:none;outline:1px dashed #fff6}
 
 <div id="gate"><div>
   <h2>TRPG 전투판 입장</h2>
-  <p class="muted">GM이 알려준 방 코드와 패스워드를 입력하세요.</p>
+  <p class="muted">GM이 알려준 방 코드와 패스워드를 입력하세요. (빌드 v4)</p>
   <input id="gateRoom" list="rooms" placeholder="방 코드 (영문 소문자·숫자)" autocomplete="off"><datalist id="rooms"></datalist>
   <input id="gatePw" type="password" placeholder="패스워드" autocomplete="off">
   <button id="gateGo" class="primary" type="button">입장</button>
@@ -398,7 +398,7 @@ const EFFECTS = {damage:"피해 (AT필드→HP)", atfBreak:"AT필드 차감", sh
 const TYPES = {normal:"일반", move:"이동", cover:"엄폐물 설치"};
 const JUDGES = {prof:"싱크로율 판정 (1d100 ≤ 싱크로율)", chance:"고정 확률", auto:"자동 성공"};
 const READY = {any:"상관없음", ready:"포지트론 라이플 차징 상태일 때만", notReady:"포지트론 라이플 차징 상태가 아닐 때만"};
-const JOBS = ["1호","2호","3호","4호"];
+const JOBS = ["1호기","2호기","3호기","4호기"];
 const AREAS = {single:"1명 (직접 선택)", all:"조건에 맞는 모두", nearest:"가까운 순 N명"};
 const TARGETS = {enemy:"상대편", ally:"아군", self:"자신만", any:"모든 캐릭터"};
 const STATES = {alive:"전투 가능한 대상", down:"전투불능 대상", any:"상태 무관"};
@@ -439,11 +439,11 @@ function playerSkills(){
     mkSkill({id:"move",name:"이동",type:"move",jobs:[...JOBS],ap:1,judge:"auto",effect:"none"}),
     mkSkill({id:"cover",name:"엄폐물 요청",type:"cover",jobs:[...JOBS],ap:1,uses:1,judge:"auto",effect:"none"}),
     mkSkill({id:"repair",name:"수복",jobs:[...JOBS],ap:1,...self,effect:"shield",power:"10+3d6",atfCond:"notFull"}),
-    mkSkill({id:"charge",name:"포지트론 라이플 차징",jobs:["1호"],ap:3,...self,judge:"auto",effect:"charge",ready:"notReady"}),
-    mkSkill({id:"positron",name:"포지트론 라이플 발사",jobs:["1호"],ap:3,limited:false,power:"60+2d20",ready:"ready",clearReady:true}),
-    mkSkill({id:"neutral-shot",name:"AT 필드 중화탄 발사",jobs:["1호"],ap:3,limited:false,effect:"atfBreak",power:"10+1d20"}),
-    mkSkill({id:"gatling",name:"개틀링 건 발사",jobs:["2호","3호"],ap:2,range:3,power:"16+4d6"}),
-    mkSkill({id:"knife",name:"프로그레시브 나이프",jobs:["2호","4호"],ap:3,range:1,power:"35+2d10"}),
+    mkSkill({id:"charge",name:"포지트론 라이플 차징",jobs:["1호기"],ap:3,...self,judge:"auto",effect:"charge",ready:"notReady"}),
+    mkSkill({id:"positron",name:"포지트론 라이플 발사",jobs:["1호기"],ap:3,limited:false,power:"60+2d20",ready:"ready",clearReady:true}),
+    mkSkill({id:"neutral-shot",name:"AT 필드 중화탄 발사",jobs:["1호기"],ap:3,limited:false,effect:"atfBreak",power:"10+1d20"}),
+    mkSkill({id:"gatling",name:"개틀링 건 발사",jobs:["2호기","3호기"],ap:2,range:3,power:"16+4d6"}),
+    mkSkill({id:"knife",name:"프로그레시브 나이프",jobs:["2호기","4호기"],ap:3,range:1,power:"35+2d10"}),
     mkSkill({id:"palette",name:"팔레트 라이플 사격",jobs:[...JOBS],ap:3,range:2,power:"25+3d6"}),
     mkSkill({id:"neutralize",name:"AT 필드 중화",jobs:[...JOBS],ap:3,range:1,effect:"atfBreak",power:"30+1d20"})
   ].map(withNote);
@@ -453,12 +453,14 @@ const COVER_COLORS = {[COVER_RED]:"붉은색 (기본)", "#ffb62e":"밝은 주황
 const hexColor = v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : COVER_RED;
 const PRESET = 1;   // 기본 수치를 바꾸면 올린다: 저장돼 있던 데이터에도 한 번 적용
 function sample(){
-  const pc = (n, name, prof, ap, x, y) => mkChar({id:"p"+n,side:"pc",name,job:n+"호",x,y,hpMax:100,atfMax:100,mpMax:20,apMax:ap,prof});
+  const raw = "https://raw.githubusercontent.com/yunari8/UN9UN9/main/img/pc/";
+  const pc = (n, name, prof, ap, x, y) => mkChar({id:"p"+n,side:"pc",name,job:n+"호기",w:1,h:1,x,y,hpMax:100,atfMax:100,mpMax:50,apMax:ap,prof,
+    standing:`${raw}pc${n}/cut.png`, profile:`${raw}pc${n}/portrait.png`, token:`${raw}pc${n}/token.png`});
   return {
     v:2, preset:PRESET, noted:true,
-    room:{name:"예시 전투", cols:12, rows:10, diag:"one", showEnemy:true, enemyOverlap:false, round:1, panelOpacity:80, fx:70, fxGrid:70, cutin:true, cutScale:100, cutSpeed:100, cutBlur:true, standEarly:false, cutManual:false, cutPos:null, decor:[]},
+    room:{name:"[CoC] 신세기의 추방자", cols:11, rows:11, diag:"one", showEnemy:true, enemyOverlap:false, round:1, panelOpacity:80, fx:70, fxGrid:70, cutin:true, cutScale:100, cutSpeed:100, cutBlur:true, standEarly:true, cutManual:false, cutPos:null, decor:[]},
     chars:[
-      pc(1,"아린",90,3,2,6), pc(2,"벨",80,4,1,8), pc(3,"카이",70,5,4,8), pc(4,"다온",60,6,3,9),
+      pc(1,"하나",90,3,2,6), pc(2,"둘",80,4,1,8), pc(3,"셋",70,5,4,8), pc(4,"넷",60,6,3,9),
       mkChar({id:"e1",name:"표적",job:"대형",w:2,h:3,x:7,y:1,hpMax:150,atfMax:150,apMax:4,prof:100})
     ],
     covers:[{id:"c1",name:"바위",w:2,h:1,x:5,y:4,color:COVER_RED},{id:"c2",name:"상자",w:1,h:1,x:2,y:3,color:COVER_RED}],
@@ -501,7 +503,7 @@ function cutPos(v){
   return {...Object.fromEntries(keys.map(k => [k, v[k].map(n => Math.min(1, Math.max(0, n)))])),
     size:Object.fromEntries(keys.map(k => [k, int(v.size?.[k], 100, ...PART_RANGE[k])])), base:v.base.map(n => int(n, 1000, 200, 10000))};
 }
-const img = v => typeof v === "string" && v.startsWith("data:image/") ? v : "";
+const img = v => typeof v === "string" && (v.startsWith("data:image/") || /^https?:\/\/\S{1,1900}$/i.test(v)) ? v : "";
 /* 꾸미기 이미지와 적 체력바의 위치는 기준 화면(STAGE)의 좌표로 저장한다 */
 const barPos = v => v && Number.isFinite(v.x) && Number.isFinite(v.y) ? {x:int(v.x,0,-4000,8000), y:int(v.y,0,-4000,8000)} : null;
 const decorList = v => (Array.isArray(v) ? v : []).filter(d => d && /^[\w-]+$/.test(d.id))
@@ -974,11 +976,38 @@ async function loadBackgrounds(){
   }
   render();
 }
+/* ───────── 이미지 링크로 불러오기: 업로드한 파일과 똑같이 처리한다 ───────── */
+async function fetchImage(u){
+  if (!/^https?:\/\//i.test(u)) throw new Error("주소");
+  const r = await fetch(u); if (!r.ok) throw new Error("응답");
+  const b = await r.blob(); if (b.size > 30*1024*1024) throw new Error("크기");
+  return b.type.startsWith("image/") ? b : b.slice(0, b.size, "image/png");   // .apng는 형식이 비어 올 수 있다
+}
+/* direct: 파일을 받지 않고 주소 자체를 저장한다(프로필·토큰). 아니면 파일을 받아 go(blob)로 넘긴다 */
+function linkRow(go, direct, report){
+  const input = h("input",{type:"url", placeholder:"또는 이미지 링크 (https://…)", "aria-label":"이미지 링크"});
+  return h("div",{class:"row"}, input, btn("링크로 불러오기", async () => {
+    const u = input.value.trim(); if (!u) return;
+    try {
+      if (direct) { if (!/^https?:\/\//i.test(u)) throw 0; await new Promise((ok,no) => { const im = new Image(); im.onload = ok; im.onerror = no; im.src = u; }); go(null, u); }
+      else await go(await fetchImage(u), u);
+      input.value = "";
+    } catch { (report || toast)("링크의 이미지를 불러오지 못했습니다. 주소와 30MB 이하인지 확인해 주세요. 사이트가 다른 사이트의 접근을 막고 있으면 안 될 수 있어요."); }
+  }));
+}
+const DEFAULT_CUT = {fx_success:"https://raw.githubusercontent.com/yunari8/UN9UN9/main/img/cutin/success.png", fx_fail:"https://raw.githubusercontent.com/yunari8/UN9UN9/main/img/cutin/fail.png"};
+/* 새로 만든 방이면 결과 APNG 기본 파일을 한 번 받아 둔다 */
+async function seedDefaults(){
+  for (const [slot, u] of Object.entries(DEFAULT_CUT)) if (!CUT_FILES[slot]) { try { await setCutFile(slot, await fetchImage(u)); } catch {} }
+  render();
+}
+const FRESH0 = (() => { try { return !localStorage.getItem(APP); } catch { return false; } })();
 function backgroundBlock(){
   const r = S.room;
   return h("div",{class:"block"}, h("h2",null,"배경 이미지"),
     Object.entries(BG_SLOTS).map(([slot,label]) => h("div",{class:"f"},
       h("label",{class:"f"}, label, h("input",{id:"bg_"+slot, type:"file", accept:"image/png,image/apng,image/gif,image/webp,image/jpeg,.apng", onchange:e => setBackground(slot, e.target.files[0])})),
+      linkRow(b => setBackground(slot, b)),
       BG[slot] && h("div",{class:"row"}, h("img",{class:"pic sm", src:BG[slot], alt:label+" 미리보기"}), btn("지우기", () => setBackground(slot, null))))),
     BG.page && h("label",{class:"f"}, "격자판 불투명도 (낮을수록 배경이 잘 보임)",
       h("input",{id:"rOpacity", type:"range", min:30, max:100, step:5, value:r.panelOpacity,
@@ -1113,6 +1142,7 @@ function cutinBlock(check){
     btn("컷인 배치 편집", openLayout, {id:"rLayout", class:"primary"}),
     Object.entries(CUT_SLOTS).map(([slot,label]) => h("div",{class:"f"},
       h("label",{class:"f"}, label, h("input",{id:slot, type:"file", accept:"image/png,image/apng,.png,.apng", onchange:e => setCutFile(slot, e.target.files[0])})),
+      linkRow(b => setCutFile(slot, b)),
       CUT_FILES[slot] && h("div",{class:"row"}, h("img",{class:"pic sm", src:CUT_FILES[slot].url, alt:label+" 미리보기"}),
         h("span",{class:"muted"}, about(CUT_FILES[slot])), btn("지우기", () => setCutFile(slot, null))))),
     h("div",{class:"grid2"}, btn("성공 미리보기", () => preview(true)), btn("실패 미리보기", () => preview(false))),
@@ -1455,7 +1485,7 @@ async function loadStanding(){
         const key = v.slice(5), blob = !STAND[key] && await bgStore("readonly", st => st.get("standing:"+key));
         if (blob) holdStanding(key, blob);
       } else {
-        const kept = keepStanding(dataToBlob(v));
+        const kept = keepStanding(v.startsWith("data:") ? dataToBlob(v) : await fetchImage(v));
         if (await kept.saved && c.standing === v) { c.standing = kept.ref; moved = true; }
       }
     } catch {}
@@ -1596,7 +1626,7 @@ function imageField(label, id, draft, key, max){
     try { draft[key] = await shrinkImage(f, max); show(); } catch { $("dlgErr").textContent = "이미지를 읽지 못했습니다."; }
   }});
   show();
-  return h("div",{class:"f"}, field(label,input), h("div",{class:"row"}, preview, btn("이미지 지우기", () => { draft[key] = ""; input.value = ""; show(); })));
+  return h("div",{class:"f"}, field(label,input), linkRow((_, u) => { draft[key] = u; show(); }, true, t => { $("dlgErr").textContent = t; }), h("div",{class:"row"}, preview, btn("이미지 지우기", () => { draft[key] = ""; input.value = ""; show(); })));
 }
 function standingField(id, draft){
   const preview = h("span"), show = () => {
@@ -1612,7 +1642,8 @@ function standingField(id, draft){
     if (!await kept.saved) $("dlgErr").textContent = "이미지를 저장하지 못했습니다. 새로고침하면 사라질 수 있습니다.";
   }});
   show();
-  return h("div",{class:"f"}, field("컷인 이미지 (스킬 연출용, 원본 크기로 표시)",input),
+  const take = async blob => { const kept = keepStanding(blob); draft.standing = kept.ref; show(); if (!await kept.saved) $("dlgErr").textContent = "이미지를 저장하지 못했습니다. 새로고침하면 사라질 수 있습니다."; };
+  return h("div",{class:"f"}, field("컷인 이미지 (스킬 연출용, 원본 크기로 표시)",input), linkRow(take, false, t => { $("dlgErr").textContent = t; }),
     h("div",{class:"row"}, preview, btn("이미지 지우기", () => { draft.standing = ""; input.value = ""; show(); })));
 }
 /* 크기를 바꾸면 지금 위치에 놓을 수 있는지 확인하고, 안 되면 빈자리로 옮긴다 */
@@ -2319,7 +2350,7 @@ function renderEditbar(){
   const file = h("input",{id:"decorFile", type:"file", multiple:true, hidden:true, accept:"image/png,image/apng,image/gif,image/webp,image/jpeg,image/svg+xml,.apng",
     onchange:e => { addDecor([...e.target.files]); e.target.value = ""; }});
   B.replaceChildren(h("b",null,"배경 편집"), file,
-    btn("이미지 추가", () => file.click(), {class:"primary", id:"decorAdd"}),
+    btn("이미지 추가", () => file.click(), {class:"primary", id:"decorAdd"}), linkRow(b => addDecor([b])),
     btn("선택 삭제", () => removeDecor(UI.picked), {class:"danger", id:"decorDel", disabled:!UI.picked}),
     btn("편집 끝내기", () => setEdit(false), {id:"decorDone"}),
     h("span",{class:"muted"},"끌어서 이동 · 모서리 점으로 크기(Shift: 비율 자유) · 우클릭으로 순서 · Delete 삭제"));
@@ -2607,7 +2638,7 @@ function renderViewers(){
     gm && view("GM", panel, () => setView("gm")),
     ...(gm ? foes.map(c => view(`적 ${c.name}`, UI.gmMode === c.id, () => setView("gm", c.id), {"data-foe":c.id})) : []),
     gm && btn("패스워드", editPw),
-    h("span", null, `${gm ? "GM" : charById(viewer)?.name || viewer} · 방 ${NET.code} · 접속 ${NET.peers}명`)
+    h("span", null, `${gm ? "GM" : charById(viewer)?.name || viewer} · 방 ${NET.code} · 접속 ${NET.peers}명 · v4`)
   ].filter(Boolean));
 }
 function editPw(){
@@ -2638,17 +2669,18 @@ async function migrateLegacy(){
 }
 async function useRoom(code){
   KEY = APP + "-r-" + code; NET.code = code;
-  const copied = await migrateLegacy();
+  const fresh = !localStorage.getItem(KEY), copied = await migrateLegacy();
   resetMedia(); S = load(); UI.focus = {}; UI.armed = {};
   try { const l = JSON.parse(localStorage.getItem(APP+"-rooms") || "[]"); if (!l.includes(code)) localStorage.setItem(APP+"-rooms", JSON.stringify([...l, code])); } catch {}
   render(); loadBackgrounds(); loadCutFiles(); loadStanding(); loadDecor();
   if (copied) toast("기존 테스트 데이터를 이 방으로 복사해 시작했습니다.");
+  else if (fresh) seedDefaults();
 }
 function startOnline(){
   let saved = ""; try { saved = localStorage.getItem(APP+"-room") || ""; } catch {}
   $("gateRoom").value = saved;
   try { $("rooms").replaceChildren(...JSON.parse(localStorage.getItem(APP+"-rooms") || "[]").map(r => h("option", {value:r}))); } catch {}
-  $("gateOff").onclick = () => { $("gate").hidden = true; };
+  $("gateOff").onclick = () => { $("gate").hidden = true; if (FRESH0) seedDefaults(); };
   const go = () => {
     const code = $("gateRoom").value.trim().toLowerCase().replace(/[^a-z0-9-]/g, ""), pw = $("gatePw").value.trim();
     if (typeof Peer === "undefined") return gateMsg("연결 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.");
