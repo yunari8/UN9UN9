@@ -411,7 +411,7 @@ body.editing #decor img{cursor:move;touch-action:none;outline:1px dashed #fff6}
 "use strict";
 const APP = "trpg-battle-v1";
 let KEY = APP;   // 방마다 "trpg-battle-v1-r-방코드"로 바뀐다(상태는 localStorage, 이미지는 IndexedDB)
-const EFFECTS = {damage:"피해 (AT필드→HP)", atfBreak:"AT필드 차감", sync:"싱크로율 차감", shield:"AT필드 회복", heal:"HP 회복", mental:"SAN 피해", restore:"SAN 회복", charge:"포지트론 라이플 차징 상태 전환", none:"수치 변화 없음"};
+const EFFECTS = {damage:"피해 (AT필드→HP)", atfBreak:"AT필드 차감", sync:"싱크로율 차감", syncUp:"싱크로율 회복", shield:"AT필드 회복", heal:"HP 회복", mental:"SAN 피해", restore:"SAN 회복", charge:"포지트론 라이플 차징 상태 전환", none:"수치 변화 없음"};
 const TYPES = {normal:"일반", move:"이동", randMove:"랜덤 이동", dash:"돌진기", pull:"끌어당기기", cover:"엄폐물 설치"};
 const JUDGES = {prof:"싱크로율 판정 (1d100 ≤ 싱크로율)", chance:"고정 확률", auto:"자동 성공"};
 const READY = {any:"상관없음", ready:"포지트론 라이플 차징 상태일 때만", notReady:"포지트론 라이플 차징 상태가 아닐 때만"};
@@ -467,7 +467,7 @@ function playerSkills(){
 }
 const COVER_RED = "#d61600";   // 새 엄폐물과 스킬로 놓는 엄폐물의 기본색
 const COVER_COLORS = {[COVER_RED]:"붉은색 (기본)", "#ffb62e":"밝은 주황"};
-const COVER_ORANGE = "#ffb62e";
+const COVER_ORANGE = "#ffb62e", SYNC_COLOR = "#c2379d", SAN_COLOR = "#ff8fc9";   // 붉은 보랏빛 / 분홍빛
 const COVER_NAMES = {wall:"벽", area:"영역", cover:"엄폐물"};
 const COVER_TYPES = {wall:"벽 (붉은색 · 이름 숨김 · 캐릭터와 겹칠 수 없음)", area:"영역 (주황색 · 이름 표시 · 캐릭터와 겹칠 수 있음)", cover:"엄폐물 (주황 굵은 테두리 · 이름 숨김 · 겹칠 수 있음 · 공격을 막고 사라짐)"};
 const coverLook = t => ({ctype:t, color:t === "wall" ? COVER_RED : COVER_ORANGE, hideName:t !== "area"});
@@ -736,8 +736,8 @@ const rollsPower = s => !["none","charge"].includes(s.effect);
 function applyEffect(s,t,p){
   if (s.effect === "charge") { t.ready = true; return [`${t.name} 포지트론 라이플 차징 상태로 전환`]; }
   if (!p) return [];
-  if (s.effect === "sync") {   // 위력만큼 싱크로율을 깎는다(적의 싱크로율은 비공개)
-    const b = t.prof; t.prof = Math.max(0, b - p.total);
+  if (s.effect === "sync" || s.effect === "syncUp") {   // 위력만큼 싱크로율을 깎거나 올린다(적의 싱크로율은 비공개)
+    const b = t.prof; t.prof = Math.min(100, Math.max(0, b + (s.effect === "sync" ? -p.total : p.total)));
     return !isFoe(t) && t.prof !== b ? [`${t.name} 싱크로율 ${b} → ${t.prof}`] : [];
   }
   const out = [], before = {hp:t.hp, atf:t.atf, mp:t.mp};
@@ -771,12 +771,21 @@ function strike(c,s,targets,body,multi){
     anyHit = true;
     if (HARM.includes(s.effect)) {
       const cv = coverAt(target);
-      if (cv) { S.covers.splice(S.covers.indexOf(cv), 1); put(`${target.name} 엄폐물에 가려 피해 없음 (엄폐물 제거)`); continue; }
+      if (cv) {
+        S.covers.splice(S.covers.indexOf(cv), 1); put(`${target.name} 엄폐물에 가려 피해 없음 (엄폐물 제거)`);
+        const at = {x:target.x, y:target.y, w:target.w, h:target.h};
+        playFx(target.id, "note", 250, {...at, tag:"a", text:"상쇄!", color:"#ffe08a", row:0});
+        playFx(target.id, "note", 250, {...at, tag:"b", text:"-엄폐물", color:COVER_ORANGE, row:1});
+        continue;
+      }
       playFx(target.id, "hit", 250);
     }
-    const before = {hp:target.hp, atf:target.atf, mp:target.mp};
+    const before = {hp:target.hp, atf:target.atf, mp:target.mp, prof:target.prof};
     put(...applyEffect(s,target,power));
     playChange(target, s, before, power);
+    const dp = target.prof - before.prof;
+    if (["sync","syncUp"].includes(s.effect) && dp)
+      playFx(target.id, "note", 250, {x:target.x, y:target.y, w:target.w, h:target.h, tag:"s", text:`Sync ${dp > 0 ? "+" : "-"}${Math.abs(dp)}`, color:SYNC_COLOR, row:0, foe:target.side === "enemy"});
   }
   return anyHit;
 }
@@ -853,7 +862,7 @@ function applyPlacementLocal(c,s,p){
   const to = `(${p.x+1}, ${p.y+1})`;
   let line;
   if (s.type === "move") { line = `위치 (${c.x+1}, ${c.y+1}) → ${to}`; c.x = p.x; c.y = p.y; }
-  else { S.covers.push({...body, id:uid(), x:p.x, y:p.y, requested:true, ...coverLook("cover")}); line = `${to}에 엄폐물 설치`; }
+  else { S.covers.push({...body, id:uid(), x:p.x, y:p.y, requested:true, ...coverLook("cover")}); line = `${to}에 엄폐물 설치`; playFx(c.id + "-cv", "note", 250, {x:p.x, y:p.y, w:body.w, h:body.h, tag:"c", text:"+엄폐물", color:COVER_ORANGE, row:0}); }
   if (s.uses) c.used[s.id] = (c.used[s.id] || 0) + 1;
   if (s.type !== "move") playFx(c.id, "cast");
   addSkillLog([head, line], "ok", [body.w, body.h]);
@@ -2001,8 +2010,8 @@ function slide(el, from, to){
 const FX = [];
 const HARM = ["damage","atfBreak","mental","sync"];
 function playFxLocal(id, kind, delay=0, data){
-  const i = FX.findIndex(f => f.id === id && f.kind === kind); if (i >= 0) FX.splice(i,1);
-  FX.push({...data, id, kind, delay, at:performance.now() + delay, ms:{cast:450, hit:700, change:1600}[kind], fresh:true});
+  const i = FX.findIndex(f => f.id === id && f.kind === kind && f.tag === data?.tag); if (i >= 0) FX.splice(i,1);
+  FX.push({...data, id, kind, delay, at:performance.now() + delay, ms:{cast:450, hit:700, change:1600, note:1600}[kind], fresh:true});
 }
 /* 스킬로 바뀐 수치: 토큰 위의 숫자와 체력바 */
 function playChange(t, s, before, p){
@@ -2013,12 +2022,22 @@ function playChange(t, s, before, p){
   playFx(t.id, "change", 250, {san, up:["heal","shield","restore"].includes(s.effect), amount, rolled:p.total,
     from:{hp:before.hp, atf:before.atf}, to:{hp:t.hp, atf:t.atf}});
 }
+/* 칸 위에 띄우는 글자: 상쇄!, -엄폐물, +엄폐물, Sync ±N. row가 1이면 한 줄 아래 */
+function showNote(f, timing){
+  if (f.foe && !isGM()) return;   // 적의 싱크로율 변화는 비공개
+  const text = h("b",{style:`color:${f.color};text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 2px 6px #000`}, f.text);
+  const layer = h("div",{class:"float" + (f.y ? "" : " top"), "aria-hidden":"true"}, text);
+  place(layer, f.x, f.y, f.w, f.h); $("grid").append(layer);
+  const y = k => stillMotion.matches ? "none" : `translateY(${(k + (f.row || 0)*.42)*cell}px)`;
+  text.animate([{opacity:0, transform:y(.25), offset:0}, {opacity:1, transform:y(0), offset:.12},
+    {opacity:1, transform:y(-.2), offset:.72}, {opacity:0, transform:y(-.45), offset:1}], {...timing, fill:"both"}).onfinish = () => layer.remove();
+}
 function showChange(f, el, timing){
   const c = charById(f.id), foe = c.side === "enemy" && !isGM(), hidden = foe && !S.room.showEnemy;
   /* 수치를 숨긴 적은 전투 로그에도 나오는 굴림값만 보여준다 */
   const amount = hidden ? f.rolled : f.amount;
   if (amount && !(f.san && foe)) {
-    const text = h("b",null,`${f.san ? "SAN " : ""}${f.up ? "+" : "-"}${amount}`);
+    const text = h("b",f.san ? {style:`color:${SAN_COLOR};text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 2px 6px #000`} : null,`${f.san ? "San " : ""}${f.up ? "+" : "-"}${amount}`);
     const layer = h("div",{class:"float" + (f.up ? " up" : "") + (c.y ? "" : " top"), "aria-hidden":"true"}, text);
     place(layer, c.x, c.y, c.w, c.h); $("grid").append(layer);
     const y = k => stillMotion.matches ? "none" : `translateY(${k*cell}px)`;
@@ -2052,6 +2071,7 @@ function applyFx(){
   for (let i = FX.length-1; i >= 0; i--) if (now >= FX[i].at + FX[i].ms) FX.splice(i,1);
   const toks = [...$("grid").querySelectorAll(".tok:not(.cover)")];
   for (const f of FX) {
+    if (f.kind === "note") { f.fresh = false; showNote(f, {duration:f.ms, delay:f.at - now}); continue; }
     const el = toks.find(t => t.dataset.id === f.id); if (!el) continue;
     const timing = {duration:f.ms, delay:f.at - now};
     f.fresh = false;
@@ -2116,7 +2136,7 @@ function renderGrid(){
   tiles.forEach(t => { if (t.ctype === "wall") area.delete(`${t.x},${t.y}`); });   // 벽 칸에는 범위를 겹쳐 그리지 않는다
   if (area.size) G.append(rangeArt([...area.values()]));
   for (const t of tiles) {
-    const d = h("div",{class:"cover-tile" + (t.ctype === "wall" ? "" : " zone")});   // 벽: 붉은 빗금, 영역: 주황 반투명
+    const d = h("div",{class:"cover-tile" + (t.ctype === "wall" ? "" : " solid")});   // 벽: 붉은 빗금, 영역: 예전의 밝은 주황
     place(d,t.x,t.y,1,1); d.style.setProperty("--cc", t.color); G.append(d);
   }
   for (const e of walls) if (e.ctype === "cover") { const r = h("div",{class:"cover-ring"}); place(r,e.x,e.y,e.w,e.h); G.append(r); }   // 엄폐물: 굵은 주황 인아웃 테두리
