@@ -1881,8 +1881,10 @@ function shownSpots(){
     return [el.dataset.id, {x:(r.left-g.left)/cell, y:(r.top-g.top)/cell}];
   }));
 }
+let NOSLIDE = false;   // 방에 들어올 때 처음 그리는 화면은 이동 연출 없이 바로 배치한다
+function renderFresh(){ NOSLIDE = true; try { render(); } finally { NOSLIDE = false; } }
 function slide(el, from, to){
-  if (!from || stillMotion.matches) return;
+  if (!from || NOSLIDE || stillMotion.matches) return;
   const dx = from.x - to.x, dy = from.y - to.y, dist = Math.hypot(dx,dy);
   if (dist < .05) return;
   el.animate([{transform:`translate(${dx*cell}px, ${dy*cell}px)`, zIndex:4}, {transform:"translate(0, 0)", zIndex:4}],
@@ -2335,6 +2337,26 @@ async function addDecor(files){
   if (failed) toast(`${failed}개 파일은 올리지 못했습니다. 30MB 이하의 이미지인지 확인해 주세요.`);
   else if (unsaved) toast("이미지를 저장하지 못했습니다. 새로고침하면 사라질 수 있습니다.");
 }
+/* 선택한 이미지의 위치·크기는 그대로 두고 그림만 바꾼다 */
+async function replaceDecor(id, file){
+  const d = decorById(id); if (!d) return;
+  if (file.size > 30*1024*1024) return toast("30MB 이하의 이미지를 올려 주세요.");
+  const blob = file.type.startsWith("image/") ? file : file.slice(0, file.size, "image/png");
+  const url = URL.createObjectURL(blob), im = new Image(); im.src = url;
+  try { await im.decode(); } catch { URL.revokeObjectURL(url); return toast("이미지를 읽지 못했습니다."); }
+  if (DECOR[id]) URL.revokeObjectURL(DECOR[id]);
+  DECOR[id] = url;
+  try { await bgStore("readwrite", st => st.put(blob, "decor:"+id)); } catch { toast("이미지를 저장하지 못했습니다. 새로고침하면 사라질 수 있습니다."); }
+  commit();
+}
+function replaceDecorDialog(){
+  const id = UI.picked; if (!id || !decorById(id)) return;
+  const done = async b => { await replaceDecor(id, b); $("dlg").close(); };
+  const file = h("input",{id:"decorSwapFile", type:"file", accept:"image/png,image/apng,image/gif,image/webp,image/jpeg,image/svg+xml,.apng",
+    onchange:e => { const f = e.target.files[0]; if (f) done(f); }});
+  openDialog("이미지 교체", [h("p",{class:"muted",style:"margin:0"},"위치와 크기는 그대로 두고 이미지만 바꿉니다."), field("파일 선택", file),
+    linkRow(done, false, t => { $("dlgErr").textContent = t; })], null, null);
+}
 async function loadDecor(){
   for (const d of S.room.decor) {
     if (DECOR[d.id]) continue;
@@ -2366,6 +2388,7 @@ function renderEditbar(){
     onchange:e => { addDecor([...e.target.files]); e.target.value = ""; }});
   B.replaceChildren(h("b",null,"배경 편집"), file,
     btn("이미지 추가", () => file.click(), {class:"primary", id:"decorAdd"}), linkRow(b => addDecor([b])),
+    btn("이미지 교체", replaceDecorDialog, {id:"decorSwap", disabled:!UI.picked}),
     btn("선택 삭제", () => removeDecor(UI.picked), {class:"danger", id:"decorDel", disabled:!UI.picked}),
     btn("편집 끝내기", () => setEdit(false), {id:"decorDone"}),
     h("span",{class:"muted"},"끌어서 이동 · 모서리 점으로 크기(Shift: 비율 자유) · 우클릭으로 순서 · Delete 삭제"));
@@ -2538,7 +2561,7 @@ const DEF_PW = {gm:"gm", p1:"pc1", p2:"pc2", p3:"pc3", p4:"pc4"}, MAX_DEVICES = 
 const NET = {host:false, peer:null, conns:new Map(), conn:null, role:null, peers:1, ready:false, pics:{}, sig:{}, n:0, fq:Promise.resolve()};
 const pwCfg = () => { try { return {...DEF_PW, ...JSON.parse(localStorage.getItem(APP+"-pwcfg") || "{}")}; } catch { return {...DEF_PW}; } };
 const gateMsg = t => { $("gateMsg").textContent = t; };
-function gateDone(){ NET.ready = true; $("gate").hidden = true; render(); }
+function gateDone(){ NET.ready = true; $("gate").hidden = true; renderFresh(); }
 const bcast = m => NET.conns.forEach(c => c.open && c.send(m));
 const splitS = s => { const pics = {}, {log, ...rest} = s; rest.chars = rest.chars.map(c => { const {profile, token, ...r} = c; pics[c.id] = {profile, token}; return r; }); return {st:rest, log, pics}; };
 const picSig = p => (p.profile||"").length + ":" + (p.token||"").length + ":" + (p.profile||"").slice(-24) + (p.token||"").slice(-24);
@@ -2674,21 +2697,24 @@ function resetMedia(){
   for (const k of Object.keys(STAND)) { URL.revokeObjectURL(STAND[k].url); delete STAND[k]; }
 }
 /* 처음 만드는 방이면 방 코드 없이 쓰던 기존 데이터(상태와 이미지)를 한 번 복사해 시작한다 */
-async function migrateLegacy(){
-  try { if (localStorage.getItem(KEY) || !localStorage.getItem(APP)) return false; localStorage.setItem(KEY, localStorage.getItem(APP)); } catch { return false; }
-  const old = await new Promise(res => { const r = indexedDB.open(APP, 1); r.onupgradeneeded = () => r.result.createObjectStore("files"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
-  if (!old) return true;
+async function copyDb(from, to){   // 이미지 보관함을 통째로 복사
+  const old = await new Promise(res => { const r = indexedDB.open(from, 1); r.onupgradeneeded = () => r.result.createObjectStore("files"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
+  if (!old) return;
   const st = old.transaction("files").objectStore("files"), [ks, vs] = await Promise.all([idbReq(st.getAllKeys()), idbReq(st.getAll())]);
   old.close();
-  for (let i = 0; i < (ks || []).length; i++) await bgStoreRaw("readwrite", s => s.put(vs[i], ks[i])).catch(() => {});
-  return true;
+  const keep = KEY; KEY = to;
+  try { for (let i = 0; i < (ks || []).length; i++) await bgStoreRaw("readwrite", s => s.put(vs[i], ks[i])).catch(() => {}); } finally { KEY = keep; }
+}
+async function migrateLegacy(){
+  try { if (localStorage.getItem(KEY) || !localStorage.getItem(APP)) return false; localStorage.setItem(KEY, localStorage.getItem(APP)); } catch { return false; }
+  await copyDb(APP, KEY); return true;
 }
 async function useRoom(code){
   KEY = APP + "-r-" + code; NET.code = code;
   const fresh = !localStorage.getItem(KEY), copied = await migrateLegacy();
   resetMedia(); S = load(); UI.focus = {}; UI.armed = {};
   try { const l = JSON.parse(localStorage.getItem(APP+"-rooms") || "[]"); if (!l.includes(code)) localStorage.setItem(APP+"-rooms", JSON.stringify([...l, code])); } catch {}
-  render(); loadBackgrounds(); loadCutFiles(); loadStanding(); loadDecor();
+  renderFresh(); loadBackgrounds(); loadCutFiles(); loadStanding(); loadDecor();
   if (copied) toast("기존 테스트 데이터를 이 방으로 복사해 시작했습니다.");
   else if (fresh) seedDefaults();
 }
@@ -2710,8 +2736,18 @@ function renderRooms(){
   const l = roomList();
   $("roomList").replaceChildren(...(l.length ? l.map(code => h("div",{class:"row"},
     h("span",null, h("b",null,code), " ", h("span",{class:"muted"}, roomName(code))),
-    h("span",{class:"row"}, btn("접속", () => enterRoom(code), {class:"primary"}), btn("삭제", () => deleteRoom(code), {class:"danger"}))))
+    h("span",{class:"row"}, btn("접속", () => enterRoom(code), {class:"primary"}), btn("복사", () => copyRoom(code)), btn("삭제", () => deleteRoom(code), {class:"danger"}))))
     : [h("p",{class:"muted",style:"margin:0"},"만든 방이 없습니다. 아래에서 새 방을 만들어 주세요.")]));
+}
+async function copyRoom(src){
+  const code = (prompt(`"${src}" 방을 복사합니다.\n새 방 코드를 입력하세요. (영문 소문자·숫자·하이픈 3~30자)`, src + "-copy") || "").trim().toLowerCase();
+  if (!code) return;
+  if (!/^[a-z0-9-]{3,30}$/.test(code)) return gateMsg("방 코드는 영문 소문자·숫자·하이픈 3~30자로 입력하세요.");
+  if (roomList().includes(code)) return gateMsg("이미 있는 방 코드입니다.");
+  gateMsg("복사하는 중…");
+  try { const v = localStorage.getItem(APP + "-r-" + src); if (v) localStorage.setItem(APP + "-r-" + code, v); } catch { return gateMsg("복사하지 못했습니다. 저장 공간을 확인해 주세요."); }
+  await copyDb(APP + "-r-" + src, APP + "-r-" + code);
+  saveRooms([...roomList(), code]); renderRooms(); gateMsg(`"${src}"을(를) "${code}"로 복사했습니다.`);
 }
 function leaveRoom(){
   if (confirm("방을 닫고 방 목록으로 돌아갈까요?\n접속 중인 플레이어의 연결이 끊어집니다.")) location.reload();
