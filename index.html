@@ -609,8 +609,10 @@ function distance(a,b,diag = S.room.diag !== "two"){   // diag: 대각선을 거
   return diag ? Math.max(dx,dy) : dx+dy;
 }
 const skillsOf = c => S.skills.filter(s => !s.jobs.length || s.jobs.includes(c.job));
+const s_isWide = s => isAreaSkill(s) || s.type === "randMove";
 const usesTarget = s => s.type === "normal" || s.type === "pull";
 const isArea = s => usesTarget(s) && s.target !== "self" && s.area !== "single";
+const isAreaSkill = isArea;
 const needsTarget = s => usesTarget(s) && s.target !== "self" && s.area === "single";
 const isPlacing = s => ["move","cover","dash"].includes(s.type);
 const inLine = (c,s,t) => (s.lineRow && t.y < c.y + c.h && c.y < t.y + t.h) || (s.lineCol && t.x < c.x + c.w && c.x < t.x + t.w);
@@ -1041,7 +1043,7 @@ function arm(c,s){
   const err = blockReason(c,s);
   if (err) { toast(err); return render(); }
   if (isPlacing(s)) UI.armed[viewer] = {caster:c.id, skill:s.id, pos:s.type==="move" ? {x:c.x,y:c.y} : null};
-  else if (needsTarget(s)) UI.armed[viewer] = {caster:c.id, skill:s.id};
+  else if (needsTarget(s) || isArea(s) || s.type === "randMove") UI.armed[viewer] = {caster:c.id, skill:s.id};   // 범위 확인 후 사용·취소
   else openDialog("스킬 사용", [h("p",{style:"margin:0"},`[${s.name}]${objectParticle(s.name)} 사용하시겠습니까?`),
       h("div",{class:"muted"},skillSummary(s,c).filter(Boolean).join(" · ")),
       isArea(s) && targetPreview(c,s)], "사용", () => useSkill(c,s,isArea(s) ? null : c));
@@ -2130,6 +2132,13 @@ function renderGrid(){
     for (let y=0; y<S.room.rows; y++) for (let x=0; x<S.room.cols; x++)
       if (distance(a.c, {x,y,w:1,h:1}, a.s.diagonal) <= a.s.range) shade(x,y);
   }
+  if (a && s_isWide(a.s)) {
+    if (a.s.type === "randMove") randSpots(a.c,a.s).forEach(q => { for (let j=0; j<a.c.h; j++) for (let i=0; i<a.c.w; i++) shade(q.x+i, q.y+j); });
+    else for (let y=0; y<S.room.rows; y++) for (let x=0; x<S.room.cols; x++) {
+      const cellBox = {x,y,w:1,h:1};
+      if (a.s.area === "line" ? inLine(a.c,a.s,cellBox) : !a.s.limited || distance(a.c, cellBox, a.s.diagonal) <= a.s.range) shade(x,y);   // 사거리가 없으면 전체 칸
+    }
+  }
   const walls = S.covers.filter(c => c.x !== null);
   const groups = [...new Set(walls.map(c => hexColor(c.color)))].flatMap(color => coverGroups(walls.filter(c => hexColor(c.color) === color)));
   const tiles = walls.filter(c => c.ctype !== "cover").flatMap(c => Array.from({length:c.w*c.h}, (_,i) => ({x:c.x + i%c.w, y:c.y + Math.floor(i/c.w), color:hexColor(c.color), ctype:c.ctype || "wall"})));
@@ -2142,12 +2151,14 @@ function renderGrid(){
   for (const e of walls) if (e.ctype === "cover") { const r = h("div",{class:"cover-ring"}); place(r,e.x,e.y,e.w,e.h); G.append(r); }   // 엄폐물: 굵은 주황 인아웃 테두리
   /* 한 덩어리 안에서 같은 이름은 가장 큰 조각에 한 번만 적는다 */
   const named = new Set(groups.flatMap(g => [...new Map(g.filter(c => !c.hideName).sort((a,b) => a.w*a.h - b.w*b.h).map(c => [c.name, c.id])).values()]));
+  const plan = a && isArea(a.s) ? areaPlan(a.c, a.s, diceCount(a.s) ? 1e9 : rollCount(a.s).n) : null;
+  const hitIds = plan ? new Set([...plan.sure, ...plan.tied].map(t => t.id)) : null;   // 범위 안에서 효과를 받을 대상
   for (const e of placed()) {
     const kind = kindOf(e), hidden = kind==="enemy" && !isGM() && !S.room.showEnemy;
     const cls = ["tok", kind, e.token && "art", canMove() && "movable", kind!=="cover" && e.hp<=0 && !hidden && "down",
       kind==="pc" && S.chars.some(o => o.side==="enemy" && o.x!==null && overlap(e,o)) && "stacked",
       f && f.id===e.id && "focus", a && a.c.id===e.id && "caster",
-      a && needsTarget(a.s) && kind!=="cover" && !casterError(a.c,a.s) && !targetError(a.c,a.s,e) && "valid"].filter(Boolean).join(" ");
+      a && needsTarget(a.s) && kind!=="cover" && !casterError(a.c,a.s) && !targetError(a.c,a.s,e) && "valid", hitIds && hitIds.has(e.id) && "valid"].filter(Boolean).join(" ");
     const face = h("div",{class:"face"}, e.token ? h("img",{src:e.token,alt:""}) : kind==="cover" ? named.has(e.id) && h("span",null,e.name) : [...e.name][0] || "?");
     const el = h("div",{class:cls, tabindex:0, role:"button", "data-id":e.id, title:e.hideName ? null : `${e.name} ${sizeText(e)}`, "aria-label":`${e.name}, ${SIDE[kind]}, 가로 ${e.x+1} 세로 ${e.y+1}`,
       onkeydown:ev => tokenKey(ev, e.id)}, face,
@@ -2285,12 +2296,18 @@ function renderAction(){
   const A = $("action"), a = armedInfo();
   A.hidden = !a; if (!a) return;
   const {c, s, pos} = a;
-  let title, detail, err, run;
+  let title, detail, err, run, extra;
   if (isPlacing(s)) {
     const cost = placeCost(c,s,pos);
     title = `${c.name} · ${s.name}`;
     detail = [`예상 소모 AP ${cost}`, `남은 AP ${c.ap}${cost<=c.ap?` → ${c.ap-cost}`:""}`, pos && `가로 ${pos.x+1}, 세로 ${pos.y+1}`, "칸을 누르거나 방향키로 선택"];
     err = placementError(c,s,pos); run = () => applyPlacement(c,s,pos);
+  } else if (isArea(s) || s.type === "randMove") {
+    const moving = s.type === "randMove";
+    title = `${c.name} · ${s.name}`;
+    detail = [judgeText(s,c), `AP ${s.ap}`, moving ? `갈 수 있는 좌표 ${randSpots(c,s).length}곳 중 무작위` : rangeText(s), "표시된 범위를 확인한 뒤 적용하세요"];
+    err = useError(c,s,null); run = () => useSkill(c,s, moving ? c : null);
+    extra = !moving && h("div",{class:"muted"}, targetPreview(c,s));
   } else {
     const f = focused(), t = f && f.side ? f : null;
     title = `${c.name} · ${s.name} → ${t?t.name:"대상 미선택"}`;
@@ -2298,7 +2315,7 @@ function renderAction(){
     err = casterError(c,s) || targetError(c,s,t); run = () => useSkill(c,s,t);
   }
   A.replaceChildren(
-    h("div",{class:"msg"}, h("b",null,title), h("div",{class:"muted"}, detail.filter(Boolean).join(" · ")), err && h("div",{class:"why"},err)),
+    h("div",{class:"msg"}, h("b",null,title), h("div",{class:"muted"}, detail.filter(Boolean).join(" · ")), err && h("div",{class:"why"},err), extra),
     btn("취소", () => { delete UI.armed[viewer]; render(); }),
     btn("적용", () => { const fail = run(); if (fail) toast(fail); }, {class:"primary", id:"useBtn", disabled:!!err}));
 }
