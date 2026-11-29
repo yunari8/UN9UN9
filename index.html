@@ -403,18 +403,20 @@ body.editing #decor img{cursor:move;touch-action:none;outline:1px dashed #fff6}
     <button id="gateGo" class="primary" type="button">입장</button>
   </section>
   <p id="gateMsg" class="muted" role="status"></p>
+  <p class="muted" style="margin:0;font-size:11px">빌드 2026-11-29 · 링크 저장 점검판</p>
 </div></div>
+<style>.cover-tile.zone{--ca:48%}.cover-ring{position:absolute;pointer-events:none;box-sizing:border-box;border-radius:3px;z-index:1;box-shadow:0 0 0 3px #ffb62e,inset 0 0 0 3px #ffb62e}</style>
 <style>#gate{position:fixed;inset:0;z-index:9999;background:#000e;display:grid;place-items:center}#gate[hidden],#gate [hidden]{display:none}#gate>div{background:var(--panel);border:1px solid var(--edge);padding:20px;width:min(380px,92vw);max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:12px}#gate section{display:flex;flex-direction:column;gap:10px}#gate h2{margin:0}#gate .tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}#gate .tabs button[aria-selected="true"]{font-weight:700;box-shadow:inset 0 -3px 0 #FEB530}#roomList{display:flex;flex-direction:column;gap:8px}#roomList .row{justify-content:space-between;align-items:center}#gateMsg{min-height:1.5em;margin:0}</style>
 <script>
 "use strict";
 const APP = "trpg-battle-v1";
 let KEY = APP;   // 방마다 "trpg-battle-v1-r-방코드"로 바뀐다(상태는 localStorage, 이미지는 IndexedDB)
-const EFFECTS = {damage:"피해 (AT필드→HP)", atfBreak:"AT필드 차감", shield:"AT필드 회복", heal:"HP 회복", mental:"SAN 피해", restore:"SAN 회복", charge:"포지트론 라이플 차징 상태 전환", none:"수치 변화 없음"};
-const TYPES = {normal:"일반", move:"이동", cover:"엄폐물 설치"};
+const EFFECTS = {damage:"피해 (AT필드→HP)", atfBreak:"AT필드 차감", sync:"싱크로율 차감", shield:"AT필드 회복", heal:"HP 회복", mental:"SAN 피해", restore:"SAN 회복", charge:"포지트론 라이플 차징 상태 전환", none:"수치 변화 없음"};
+const TYPES = {normal:"일반", move:"이동", randMove:"랜덤 이동", dash:"돌진기", pull:"끌어당기기", cover:"엄폐물 설치"};
 const JUDGES = {prof:"싱크로율 판정 (1d100 ≤ 싱크로율)", chance:"고정 확률", auto:"자동 성공"};
 const READY = {any:"상관없음", ready:"포지트론 라이플 차징 상태일 때만", notReady:"포지트론 라이플 차징 상태가 아닐 때만"};
 const JOBS = ["1호기","2호기","3호기","4호기"];
-const AREAS = {single:"1명 (직접 선택)", all:"조건에 맞는 모두", nearest:"가까운 순 N명"};
+const AREAS = {single:"1명 (직접 선택)", all:"조건에 맞는 모두", nearest:"가까운 순 N명", line:"내 행/열 전체 (내 크기만큼 넓어짐)"};
 const TARGETS = {enemy:"상대편", ally:"아군", self:"자신만", any:"모든 캐릭터"};
 const STATES = {alive:"전투 가능한 대상", down:"전투불능 대상", any:"상태 무관"};
 const SIDE = {pc:"플레이어", enemy:"적", cover:"엄폐물"};
@@ -429,7 +431,7 @@ function mkChar(o){
 }
 function mkSkill(o){
   return Object.assign({id:uid(), name:"새 스킬", type:"normal", jobs:[], ap:1, uses:0, judge:"prof", chance:60,
-    limited:true, range:1, effect:"damage", power:"1d6", target:"enemy", area:"single", count:2, shared:false, includeSelf:false, state:"alive",
+    limited:true, range:1, diagonal:false, effect:"damage", power:"1d6", target:"enemy", area:"single", count:"2", lineRow:true, lineCol:false, spots:[], shared:false, includeSelf:false, state:"alive",
     hpCond:"none", hpValue:50, atfCond:"none", ready:"any", clearReady:false, coverW:1, coverH:1, note:""}, o);
 }
 /* 기본 스킬의 설명. 스킬 탭에서 고칠 수 있다 */
@@ -465,6 +467,10 @@ function playerSkills(){
 }
 const COVER_RED = "#d61600";   // 새 엄폐물과 스킬로 놓는 엄폐물의 기본색
 const COVER_COLORS = {[COVER_RED]:"붉은색 (기본)", "#ffb62e":"밝은 주황"};
+const COVER_ORANGE = "#ffb62e";
+const COVER_NAMES = {wall:"벽", area:"영역", cover:"엄폐물"};
+const COVER_TYPES = {wall:"벽 (붉은색 · 이름 숨김 · 캐릭터와 겹칠 수 없음)", area:"영역 (주황색 · 이름 표시 · 캐릭터와 겹칠 수 있음)", cover:"엄폐물 (주황 굵은 테두리 · 이름 숨김 · 겹칠 수 있음 · 공격을 막고 사라짐)"};
+const coverLook = t => ({ctype:t, color:t === "wall" ? COVER_RED : COVER_ORANGE, hideName:t !== "area"});
 const hexColor = v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : COVER_RED;
 const PRESET = 1;   // 기본 수치를 바꾸면 올린다: 저장돼 있던 데이터에도 한 번 적용
 function sample(){
@@ -473,12 +479,12 @@ function sample(){
     standing:`${raw}pc${n}/cut.png`, profile:`${raw}pc${n}/portrait.png`, token:`${raw}pc${n}/token.png`});
   return {
     v:2, preset:PRESET, noted:true,
-    room:{name:"[CoC] 신세기의 추방자", cols:11, rows:11, diag:"one", showEnemy:true, enemyOverlap:false, round:1, panelOpacity:80, fx:70, fxGrid:70, cutin:true, cutScale:100, cutSpeed:100, cutBlur:true, standEarly:true, cutManual:false, cutPos:null, decor:[]},
+    room:{name:"[CoC] 신세기의 추방자", cols:11, rows:11, diag:"two", showEnemy:true, enemyOverlap:false, round:1, panelOpacity:80, fx:70, fxGrid:70, cutin:true, cutScale:100, cutSpeed:100, cutBlur:true, standEarly:true, cutManual:false, cutPos:null, decor:[]},
     chars:[
       pc(1,"하나",90,3,2,6), pc(2,"둘",80,4,1,8), pc(3,"셋",70,5,4,8), pc(4,"넷",60,6,3,9),
       mkChar({id:"e1",name:"표적",job:"대형",w:2,h:3,x:7,y:1,hpMax:150,atfMax:150,apMax:4,prof:100})
     ],
-    covers:[{id:"c1",name:"바위",w:2,h:1,x:5,y:4,color:COVER_RED},{id:"c2",name:"상자",w:1,h:1,x:2,y:3,color:COVER_RED}],
+    covers:[{id:"c1",name:"바위",w:2,h:1,x:5,y:4,...coverLook("wall")},{id:"c2",name:"상자",w:1,h:1,x:2,y:3,...coverLook("wall")}],
     skills:[
       ...playerSkills(),
       withNote(mkSkill({name:"근접 타격",jobs:["소형","대형"],ap:2,range:1,power:"15+2d6"})),
@@ -549,15 +555,17 @@ function normalize(raw){
     c.side = "pc"; if (old) c.job = JOBS[i];
   });
   chars.forEach(c => { if (!/^p[1-4]$/.test(c.id)) c.side = "enemy"; });
-  const covers = (Array.isArray(raw.covers)?raw.covers:[]).filter(Boolean).map(c => ({id:newId(c.id), name:str(c.name,"엄폐물"), requested:!!c.requested, hideName:!!c.hideName, color:hexColor(c.color), ...pos(c)}));
+  const covers = (Array.isArray(raw.covers)?raw.covers:[]).filter(Boolean).map(c => ({id:newId(c.id), name:str(c.name,"엄폐물"), requested:!!c.requested, ...coverLook(pick(c.ctype, COVER_TYPES, c.requested ? "cover" : "wall")), ...pos(c)}));
   /* 이전 규칙의 데이터: 플레이어 스킬은 새 목록으로 바꾸고 적 전용 스킬은 고정 확률로 유지한다 */
+  const legacyDiag = (raw.room && raw.room.diag) !== "two";   // 예전 방 설정(대각선 거리)을 스킬별 옵션으로 옮긴다
+  const spotList = v => (Array.isArray(v) ? v : []).slice(0,50).map(q => ({x:int(q && q.x,0,0,39), y:int(q && q.y,0,0,39)}));
   let list = raw.skills.filter(Boolean);
   if (old) list = [...playerSkills(), ...list.filter(s => Array.isArray(s.jobs) && s.jobs.length && !s.jobs.some(j => oldPcJobs.has(j))).map(s => ({...s, judge:"chance"}))];
   const skills = list.map(s => ({id:str(s.id)||uid(), name:str(s.name,"스킬"), type:pick(s.type,TYPES,"normal"),
     jobs:(Array.isArray(s.jobs)?s.jobs:[]).map(j=>str(j)).filter(Boolean), ap:int(s.ap,1,0,99), uses:int(s.uses,0,0,99),
-    judge:pick(s.judge,JUDGES,"prof"), chance:int(s.chance,60,0,100), limited:!!s.limited, range:int(s.range,1,0,99),
+    judge:pick(s.judge,JUDGES,"prof"), chance:int(s.chance,60,0,100), limited:!!s.limited, range:int(s.range,1,0,99), diagonal:s.diagonal === undefined ? legacyDiag : !!s.diagonal,
     effect:pick(s.effect,EFFECTS,"damage"), power:parsePower(str(s.power))?str(s.power):"0",
-    target:pick(s.target,TARGETS,"enemy"), area:pick(s.area,AREAS,"single"), count:int(s.count,2,1,99), shared:!!s.shared, includeSelf:!!s.includeSelf, state:pick(s.state,STATES,"alive"),
+    target:pick(s.target,TARGETS,"enemy"), area:pick(s.area,AREAS,"single"), count:parsePower(String(s.count ?? 2)) ? String(s.count ?? 2).replace(/\s/g,"") : "2", lineRow:!!s.lineRow || (s.area === "line" && !s.lineCol), lineCol:!!s.lineCol, spots:spotList(s.spots), shared:!!s.shared, includeSelf:!!s.includeSelf, state:pick(s.state,STATES,"alive"),
     hpCond:s.hpCond==="lte"||s.hpCond==="gte"?s.hpCond:"none", hpValue:int(s.hpValue,50,0,100),
     atfCond:s.atfCond==="notFull"?"notFull":"none", ready:pick(s.ready,READY,"any"), clearReady:!!s.clearReady,
     coverW:int(s.coverW,1,1,10), coverH:int(s.coverH,1,1,10), note:str(s.note)})).map(s => raw.noted ? s : withNote(s));
@@ -575,11 +583,14 @@ function normalize(raw){
 const kindOf = e => e.side || "cover";
 const placed = () => [...S.chars, ...S.covers].filter(e => e.x !== null);
 const overlap = (a,b) => a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h;
+const ctypeOf = e => e.side ? null : (e.ctype || "wall");
 function blocks(a,b){
+  const ca = ctypeOf(a), cb = ctypeOf(b);
+  if (ca === "area" || ca === "cover" || cb === "area" || cb === "cover") return false;   // 영역·엄폐물은 캐릭터와 겹칠 수 있다
   const k = [kindOf(a), kindOf(b)].sort().join("-");
   if (k === "enemy-pc") return false;
   if (k === "enemy-enemy") return !S.room.enemyOverlap;
-  return true; // pc-pc, cover-pc, cover-enemy, cover-cover
+  return true; // pc-pc, 벽-캐릭터, 벽-벽
 }
 function placeError(e, x, y, w=e.w, h=e.h){
   if (x < 0 || y < 0 || x+w > S.room.cols || y+h > S.room.rows) return "격자판을 벗어납니다.";
@@ -592,15 +603,21 @@ function freeSpot(e, w=e.w, h=e.h){
   return null;
 }
 /* 부피 기준 거리: 두 캐릭터가 차지한 칸 중 가장 가까운 칸끼리의 거리. 인접 = 1, 겹침 = 0 */
-function distance(a,b){
+function distance(a,b,diag = S.room.diag !== "two"){   // diag: 대각선을 거리 1로 센다(스킬의 '대각선 포함' 옵션)
   const dx = Math.max(0, b.x-(a.x+a.w-1), a.x-(b.x+b.w-1));
   const dy = Math.max(0, b.y-(a.y+a.h-1), a.y-(b.y+b.h-1));
-  return S.room.diag === "two" ? dx+dy : Math.max(dx,dy);
+  return diag ? Math.max(dx,dy) : dx+dy;
 }
 const skillsOf = c => S.skills.filter(s => !s.jobs.length || s.jobs.includes(c.job));
-const isArea = s => s.type === "normal" && s.target !== "self" && s.area !== "single";
-const needsTarget = s => s.type === "normal" && s.target !== "self" && s.area === "single";
-const isPlacing = s => s.type !== "normal";
+const usesTarget = s => s.type === "normal" || s.type === "pull";
+const isArea = s => usesTarget(s) && s.target !== "self" && s.area !== "single";
+const needsTarget = s => usesTarget(s) && s.target !== "self" && s.area === "single";
+const isPlacing = s => ["move","cover","dash"].includes(s.type);
+const inLine = (c,s,t) => (s.lineRow && t.y < c.y + c.h && c.y < t.y + t.h) || (s.lineCol && t.x < c.x + c.w && c.x < t.x + t.w);
+const lineText = s => [s.lineRow && "행", s.lineCol && "열"].filter(Boolean).join("·");
+const countText = s => String(s.count).toUpperCase();
+const diceCount = s => (parsePower(String(s.count)) || []).some(q => q.flat === undefined);
+function rollCount(s){ const r = rollPower(String(s.count)); return {n:Math.max(1, r.total), detail:r.detail}; }
 const usesLeft = (c,s) => Math.max(0, s.uses - (c.used[s.id] || 0));
 function casterError(c,s){
   if (c.x === null) return "시전자가 격자판에 없습니다.";
@@ -625,39 +642,60 @@ function targetError(c,s,t){
   if (s.hpCond === "lte" && pct > s.hpValue) return `HP ${s.hpValue}% 이하인 대상만 가능합니다.`;
   if (s.hpCond === "gte" && pct < s.hpValue) return `HP ${s.hpValue}% 이상인 대상만 가능합니다.`;
   if (s.atfCond === "notFull" && t.atf >= t.atfMax) return "AT필드가 가득 차 있어 사용할 수 없습니다.";
-  if (s.limited && !self && distance(c,t) > s.range) return `사거리 밖입니다. (거리 ${distance(c,t)} / 사거리 ${s.range})`;
+  if (s.area === "line" && !inLine(c,s,t)) return `내 ${lineText(s)} 범위 밖입니다.`;
+  if (s.limited && s.area !== "line" && !self && distance(c,t,s.diagonal) > s.range) return `사거리 밖입니다. (거리 ${distance(c,t,s.diagonal)} / 사거리 ${s.range})`;
   return "";
 }
 /* 광역 대상: 진영·상태·사거리 조건을 모두 통과한 캐릭터를 가까운 순으로 */
-const candidates = (c,s) => S.chars.filter(t => !targetError(c,s,t)).sort((a,b) => distance(c,a) - distance(c,b));
+const candidates = (c,s) => S.chars.filter(t => !targetError(c,s,t)).sort((a,b) => distance(c,a,s.diagonal) - distance(c,b,s.diagonal));
 /* 가까운 N명에서 경계의 거리가 같으면 sure는 확정, tied 중 need명은 무작위 */
-function areaPlan(c,s){
-  const list = candidates(c,s);
-  if (s.area !== "nearest" || list.length <= s.count) return {sure:list, tied:[], need:0};
-  const edge = distance(c, list[s.count-1]);
-  if (distance(c, list[s.count]) !== edge) return {sure:list.slice(0,s.count), tied:[], need:0};
-  const sure = list.filter(t => distance(c,t) < edge);
-  return {sure, tied:list.filter(t => distance(c,t) === edge), need:s.count - sure.length};
+function areaPlan(c,s,n = rollCount(s).n){
+  const list = candidates(c,s), d = t => distance(c,t,s.diagonal);
+  if (s.area !== "nearest" || list.length <= n) return {sure:list, tied:[], need:0};
+  const edge = d(list[n-1]);
+  if (d(list[n]) !== edge) return {sure:list.slice(0,n), tied:[], need:0};
+  const sure = list.filter(t => d(t) < edge);
+  return {sure, tied:list.filter(t => d(t) === edge), need:n - sure.length};
 }
-function areaTargets(c,s){
-  const {sure, tied, need} = areaPlan(c,s), pool = [...tied];
+function areaTargets(c,s,n){
+  const {sure, tied, need} = areaPlan(c,s,n), pool = [...tied];
   const drawn = Array.from({length:need}, () => pool.splice(die(pool.length)-1, 1)[0]);
   return [...sure, ...drawn];
 }
 /* 스킬 버튼을 누를 수 없는 이유. 본인 대상과 광역 스킬은 대상 조건까지 확인한다 */
+/* 랜덤 이동: 좌표 목록 중 지금 갈 수 있는 곳 */
+const randSpots = (c,s) => s.spots.filter(q => !(q.x === c.x && q.y === c.y) && !placeError(c, q.x, q.y));
+const randError = (c,s) => !s.spots.length ? "좌표 목록이 비어 있습니다." : randSpots(c,s).length ? "" : "이동할 수 있는 좌표가 없습니다.";
 const blockReason = (c,s) => casterError(c,s)
-  || (s.type === "normal" && s.target === "self" ? targetError(c,s,c) : "")
+  || (s.type === "randMove" ? randError(c,s) : "")
+  || (usesTarget(s) && s.target === "self" ? targetError(c,s,c) : "")
   || (isArea(s) && !candidates(c,s).length ? "조건에 맞는 대상이 없습니다." : "");
+const useError = (c,s,t) => casterError(c,s) || (s.type === "randMove" ? randError(c,s) : isArea(s) ? blockReason(c,s) : targetError(c,s,t));
+const coverAt = t => S.covers.find(o => o.ctype === "cover" && o.x !== null && overlap(o,t));
 
 /* 배치형 스킬: 이동은 상하좌우 한 칸마다 AP가 들고, 엄폐물은 위치와 관계없이 고정 AP */
 const placeCost = (c,s,p) => s.type === "move" ? (p ? s.ap * (Math.abs(p.x-c.x) + Math.abs(p.y-c.y)) : 0) : s.ap;
-const footprint = (c,s) => s.type === "move" ? c : {id:"new-cover", name:"엄폐물", w:s.coverW, h:s.coverH, x:null, y:null};
+const footprint = (c,s) => ["move","dash"].includes(s.type) ? c : {id:"new-cover", name:"엄폐물", ctype:"cover", w:s.coverW, h:s.coverH, x:null, y:null};
+/* 돌진 경로: 직선(옵션을 켜면 45° 대각선도)으로만, 몸 크기만큼 훑고 지나간 칸 */
+function dashPath(c,s,p){
+  const dx = p.x - c.x, dy = p.y - c.y;
+  if (!dx && !dy) return null;
+  if (dx && dy && !(s.diagonal && Math.abs(dx) === Math.abs(dy))) return null;
+  const n = Math.max(Math.abs(dx), Math.abs(dy)), sx = Math.sign(dx), sy = Math.sign(dy);
+  return Array.from({length:n+1}, (_,k) => ({x:c.x + sx*k, y:c.y + sy*k, w:c.w, h:c.h}));
+}
 function placementError(c,s,p){
   const err = casterError(c,s);
   if (err) return err;
-  if (!p || (s.type === "move" && p.x === c.x && p.y === c.y)) return "격자판에서 자리를 선택하세요.";
+  if (!p || (s.type !== "cover" && p.x === c.x && p.y === c.y)) return "격자판에서 자리를 선택하세요.";
   const cost = placeCost(c,s,p);
   if (cost > c.ap) return `AP가 부족합니다. (남은 ${c.ap} / 필요 ${cost})`;
+  if (s.type === "dash") {
+    const path = dashPath(c,s,p);
+    if (!path) return s.diagonal ? "돌진은 직선(상하좌우·대각선)으로만 할 수 있습니다." : "돌진은 직선(상하좌우)으로만 할 수 있습니다.";
+    const hit = path.map(q => placeError(c, q.x, q.y)).find(Boolean);
+    return hit ? `경로가 막혀 있습니다. (${hit})` : "";
+  }
   return placeError(footprint(c,s), p.x, p.y);
 }
 function parsePower(text){
@@ -698,6 +736,10 @@ const rollsPower = s => !["none","charge"].includes(s.effect);
 function applyEffect(s,t,p){
   if (s.effect === "charge") { t.ready = true; return [`${t.name} 포지트론 라이플 차징 상태로 전환`]; }
   if (!p) return [];
+  if (s.effect === "sync") {   // 위력만큼 싱크로율을 깎는다(적의 싱크로율은 비공개)
+    const b = t.prof; t.prof = Math.max(0, b - p.total);
+    return !isFoe(t) && t.prof !== b ? [`${t.name} 싱크로율 ${b} → ${t.prof}`] : [];
+  }
   const out = [], before = {hp:t.hp, atf:t.atf, mp:t.mp};
   if (s.effect === "damage") {
     /* AT필드가 먼저 받고, 남은 만큼 HP에서 뺀다 */
@@ -713,43 +755,90 @@ function applyEffect(s,t,p){
   if (before.hp === 0 && t.hp > 0) out.push(`${t.name} 전투 복귀`);
   return out;
 }
-/* t는 직접 고른 대상. 광역 스킬은 t 없이 부르면 대상을 자동으로 정한다 */
-function useSkillLocal(c,s,t){
-  const area = isArea(s);
-  const err = casterError(c,s) || (area ? blockReason(c,s) : targetError(c,s,t));
-  if (err) return err;
-  const targets = area ? areaTargets(c,s) : [t];
-  const body = [`${c.name} · ${s.name}`];
+/* 판정·위력을 굴려 대상마다 효과를 적용한다. 공격이 엄폐물 칸에 선 대상에게 닿으면 피해 대신 그 엄폐물이 사라진다 */
+function strike(c,s,targets,body,multi){
   const put = (...list) => body.push(...list.filter(Boolean));
-  if (targets.some(t => t.id !== c.id)) put(`대상 → ${targets.map(t => t.name).join(", ")}`);
-  /* 광역에서 '공통'을 고르면 판정과 위력을 한 번만 굴린다 */
-  const once = !area || s.shared;
+  const once = !multi || s.shared;   // 여러 명일 때 '공통'이면 판정과 위력을 한 번만 굴린다
   const common = once ? rollJudge(c,s) : null;
   const commonPower = once && common.hit && rollsPower(s) ? rollPower(s.power) : null;
   if (once) put(logTable(common, commonPower));
   let anyHit = false;
-  playFx(c.id, "cast");
-  c.ap -= s.ap;
-  if (s.uses) c.used[s.id] = (c.used[s.id] || 0) + 1;
   for (const target of targets) {
     const judge = common || rollJudge(c,s);
     const power = once ? commonPower : judge.hit && rollsPower(s) ? rollPower(s.power) : null;
     if (!once) put(`▸ ${target.name}`, logTable(judge, power));
-    if (judge.hit) {
-      anyHit = true; if (HARM.includes(s.effect)) playFx(target.id, "hit", 250);
-      const before = {hp:target.hp, atf:target.atf, mp:target.mp};
-      put(...applyEffect(s,target,power));
-      playChange(target, s, before, power);
+    if (!judge.hit) continue;
+    anyHit = true;
+    if (HARM.includes(s.effect)) {
+      const cv = coverAt(target);
+      if (cv) { S.covers.splice(S.covers.indexOf(cv), 1); put(`${target.name} 엄폐물에 가려 피해 없음 (엄폐물 제거)`); continue; }
+      playFx(target.id, "hit", 250);
     }
+    const before = {hp:target.hp, atf:target.atf, mp:target.mp};
+    put(...applyEffect(s,target,power));
+    playChange(target, s, before, power);
   }
+  return anyHit;
+}
+function randMoveLocal(c,s){
+  const err = casterError(c,s) || randError(c,s);
+  if (err) return err;
+  const pool = randSpots(c,s), q = pool[die(pool.length)-1];
+  c.ap -= s.ap; if (s.uses) c.used[s.id] = (c.used[s.id] || 0) + 1;
+  addSkillLog([`${c.name} · ${s.name}`, `위치 (${c.x+1}, ${c.y+1}) → (${q.x+1}, ${q.y+1})`], "ok", [c.w, c.h]);
+  c.x = q.x; c.y = q.y; delete UI.armed[viewer]; commit();
+}
+/* t는 직접 고른 대상. 광역 스킬은 t 없이 부르면 대상을 자동으로 정한다 */
+function useSkillLocal(c,s,t){
+  if (s.type === "randMove") return randMoveLocal(c,s);
+  const area = isArea(s);
+  const err = casterError(c,s) || (area ? blockReason(c,s) : targetError(c,s,t));
+  if (err) return err;
+  const body = [`${c.name} · ${s.name}`];
+  const put = (...list) => body.push(...list.filter(Boolean));
+  let targets = [t];
+  if (area) {
+    const roll = s.area === "nearest" ? rollCount(s) : null;
+    if (roll && diceCount(s)) put(`대상 인원 ${countText(s)}: ${roll.detail} = ${roll.n}명`);
+    targets = areaTargets(c, s, roll && roll.n);
+  }
+  if (targets.some(x => x.id !== c.id)) put(`대상 → ${targets.map(x => x.name).join(", ")}`);
+  playFx(c.id, "cast");
+  c.ap -= s.ap;
+  if (s.uses) c.used[s.id] = (c.used[s.id] || 0) + 1;
+  let anyHit;
+  if (s.type === "pull") {   // 대상을 내 위치로 옮긴다
+    const judge = rollJudge(c,s); put(logTable(judge, null)); anyHit = judge.hit;
+    if (judge.hit) {
+      const fail = placeError(t, c.x, c.y);
+      if (fail) put(`끌어당기기 실패: ${fail}`);
+      else { put(`${t.name} 위치 (${t.x+1}, ${t.y+1}) → (${c.x+1}, ${c.y+1})`); t.x = c.x; t.y = c.y; }
+    }
+  } else anyHit = strike(c, s, targets, body, area);
   if (s.clearReady && c.ready) { c.ready = false; put(`${c.name} 포지트론 라이플 차징 상태 해제`); }
   addSkillLog(body, anyHit?"ok":"miss");
   delete UI.armed[viewer];
   announce(c, s, anyHit);
   commit();
 }
+/* 돌진: 도착 칸으로 이동하며 지나간 칸의 상대편 모두에게 판정·위력을 적용한다 */
+function dashLocal(c,s,p){
+  const path = dashPath(c,s,p), from = `(${c.x+1}, ${c.y+1})`, to = `(${p.x+1}, ${p.y+1})`;
+  const foes = S.chars.filter(t => t.side !== c.side && t.x !== null && t.hp > 0 && path.some(q => overlap(q,t)));
+  c.ap -= s.ap; if (s.uses) c.used[s.id] = (c.used[s.id] || 0) + 1;
+  c.x = p.x; c.y = p.y;
+  const body = [`${c.name} · ${s.name}`, `위치 ${from} → ${to}`];
+  if (foes.length) body.push(`지나간 경로의 대상 → ${foes.map(t => t.name).join(", ")}`);
+  const hit = foes.length ? strike(c, s, foes, body, true) : true;
+  playFx(c.id, "cast");
+  addSkillLog(body, hit ? "ok" : "miss", [c.w, c.h]);
+  delete UI.armed[viewer];
+  announce(c, s, hit);
+  commit();
+}
 /* AP를 먼저 쓰고 배치를 시도한다. 그 사이 자리가 차는 등으로 실패하면 AP를 돌려준다 */
 function applyPlacementLocal(c,s,p){
+  if (s.type === "dash") return placementError(c,s,p) || dashLocal(c,s,p);
   const cost = placeCost(c,s,p);
   const err = casterError(c,s) || (!p || cost > c.ap ? placementError(c,s,p) : "");
   if (err) return err;
@@ -764,7 +853,7 @@ function applyPlacementLocal(c,s,p){
   const to = `(${p.x+1}, ${p.y+1})`;
   let line;
   if (s.type === "move") { line = `위치 (${c.x+1}, ${c.y+1}) → ${to}`; c.x = p.x; c.y = p.y; }
-  else { S.covers.push({...body, id:uid(), x:p.x, y:p.y, requested:true, hideName:true, color:COVER_RED}); line = `${to}에 엄폐물 설치`; }
+  else { S.covers.push({...body, id:uid(), x:p.x, y:p.y, requested:true, ...coverLook("cover")}); line = `${to}에 엄폐물 설치`; }
   if (s.uses) c.used[s.id] = (c.used[s.id] || 0) + 1;
   if (s.type !== "move") playFx(c.id, "cast");
   addSkillLog([head, line], "ok", [body.w, body.h]);
@@ -773,7 +862,7 @@ function applyPlacementLocal(c,s,p){
   commit();
 }
 /* 이동은 자체 이동 연출이 있어 컷인에서 제외 */
-const announce = (c, s, success) => { if (S.room.cutin && s.type !== "move") { showCut({caster:c, skill:s, success}); netCut(c, s, success); } };
+const announce = (c, s, success) => { if (S.room.cutin && !["move","randMove"].includes(s.type)) { showCut({caster:c, skill:s, success}); netCut(c, s, success); } };
 const addLog = (text, kind="sys", body, size) => { S.log.push({text, kind, ...(body && {body}), ...(size && {size})}); if (S.log.length > 500) S.log.shift(); };
 /* body의 첫 줄은 "이름 · 스킬", 나머지는 글줄 또는 판정 표 */
 const tableRows = t => [
@@ -881,17 +970,19 @@ function charSheet(c, hidden){
       !hidden && !foe && stat("싱크로율", c.prof))
   ];
 }
-const rangeText = s => s.target === "self" ? "본인 대상" : s.limited ? `인접 ${s.range}칸 이하` : "사거리 제한 없음";
+const rangeText = s => s.target === "self" ? "본인 대상" : s.area === "line" ? `내 ${lineText(s)} 전체` : s.limited ? `인접 ${s.range}칸 이하${s.diagonal ? " (대각선 포함)" : ""}` : "사거리 제한 없음";
 const judgeText = (s,c) => s.judge === "prof" ? (c ? `성공: 1d100 ≤ ${c.prof}` : "싱크로율 판정") : s.judge === "chance" ? `확률 ${s.chance}%` : "자동 성공";
 function skillSummary(s,c){
+  const left = s.uses ? (c ? `남은 횟수 ${usesLeft(c,s)}/${s.uses}` : `전투당 ${s.uses}회`) : "";
   if (s.type === "move") return [`상하좌우 1칸당 AP ${s.ap}`];
-  if (s.type === "cover") return [`AP ${s.ap} · 빈 자리에 설치 (${s.coverW}*${s.coverH})`, s.uses ? (c ? `남은 횟수 ${usesLeft(c,s)}/${s.uses}` : `전투당 ${s.uses}회`) : ""];
-  const effect = ["none","charge"].includes(s.effect) ? EFFECTS[s.effect] : `${EFFECTS[s.effect]} ${s.power.toUpperCase()}`;
-  return [`AP ${s.ap} · ${rangeText(s)} · ${judgeText(s,c)}`, effect, conditionText(s),
-    s.uses ? (c ? `남은 횟수 ${usesLeft(c,s)}/${s.uses}` : `전투당 ${s.uses}회`) : ""];
+  if (s.type === "cover") return [`AP ${s.ap} · 빈 자리에 설치 (${s.coverW}*${s.coverH})`, left];
+  if (s.type === "randMove") return [`AP ${s.ap} · 정해 둔 좌표 ${s.spots.length}곳 중 한 곳으로 무작위 이동`, left];
+  const effect = s.type === "pull" ? "대상을 내 위치로 끌어당김" : ["none","charge"].includes(s.effect) ? EFFECTS[s.effect] : `${EFFECTS[s.effect]} ${s.power.toUpperCase()}`;
+  const where = s.type === "dash" ? `직선 돌진${s.diagonal ? "(대각선 포함)" : ""}, 지나간 경로의 상대편 모두` : rangeText(s);
+  return [`AP ${s.ap} · ${where} · ${judgeText(s,c)}`, effect, conditionText(s), left];
 }
 function conditionText(s){
-  const a = s.target === "self" ? [] : [s.area === "nearest" ? `가까운 ${TARGETS[s.target]} ${s.count}명` : `대상 ${TARGETS[s.target]}${s.area === "all" ? " 모두" : ""}`];
+  const a = s.target === "self" || ["dash","pull"].includes(s.type) ? [] : [s.area === "nearest" ? `가까운 ${TARGETS[s.target]} ${countText(s)}명` : s.area === "line" ? `내 ${lineText(s)} 안의 ${TARGETS[s.target]} 모두` : `대상 ${TARGETS[s.target]}${s.area === "all" ? " 모두" : ""}`];
   if (isArea(s)) a.push(s.shared ? "판정·위력 공통" : "대상마다 판정·위력");
   if (s.includeSelf && s.target !== "self") a.push("자신 포함");
   if (s.state === "down" || (s.state === "alive" && s.target !== "self")) a.push(s.state === "alive" ? "생존한 대상" : STATES.down);
@@ -903,15 +994,16 @@ function conditionText(s){
 }
 /* 스킬란에는 사거리·남은 횟수·위력만 보여준다 */
 const cardInfo = (c,s) => [
-  s.type === "normal" && s.target !== "self" && s.limited && `사거리: 인접 ${s.range}칸`,
+  usesTarget(s) && s.target !== "self" && s.area !== "line" && s.limited && `사거리: 인접 ${s.range}칸${s.diagonal ? "(대각선 포함)" : ""}`,
   s.uses && `남은 횟수: ${usesLeft(c,s)}/${s.uses}`,
-  s.type === "normal" && rollsPower(s) && `위력: ${s.power.toUpperCase()}`
+  ["normal","dash"].includes(s.type) && rollsPower(s) && `위력: ${s.power.toUpperCase()}`
 ].filter(Boolean).join(" | ");
 function targetLabel(s){
   if (s.type === "cover") return "빈 칸 대상";
-  if (s.type === "move" || s.target === "self") return "본인 대상";
+  if (s.type === "dash") return "도착 칸 지정 (직선 돌진)";
+  if (s.type === "move" || s.type === "randMove" || s.target === "self") return "본인 대상";
   const who = {enemy:"적 ", ally:s.includeSelf ? "본인·아군 " : "아군 ", any:"모든 "}[s.target];
-  return who + "대상" + (s.area === "all" ? " (전체)" : s.area === "nearest" ? ` (가까운 ${s.count}명)` : "");
+  return who + "대상" + (s.area === "all" ? " (전체)" : s.area === "nearest" ? ` (가까운 ${countText(s)}명)` : s.area === "line" ? ` (내 ${lineText(s)})` : "");
 }
 function skillCard(c, s){
   const a = UI.armed[viewer], on = !!a && a.caster===c.id && a.skill===s.id, err = blockReason(c,s);
@@ -926,9 +1018,10 @@ function skillCard(c, s){
 /* 받침에 맞춰 '을/를' 고르기 */
 const objectParticle = w => { const c = w.charCodeAt(w.length-1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 === 0 ? "를" : "을"; };
 function targetPreview(c,s){
-  const {sure, tied, need} = areaPlan(c,s);
-  const names = list => list.map(t => `${t.name} (거리 ${distance(c,t)})`).join(", ");
+  const dice = diceCount(s), {sure, tied, need} = areaPlan(c, s, dice ? 1e9 : rollCount(s).n);
+  const names = list => list.map(t => `${t.name} (거리 ${distance(c,t,s.diagonal)})`).join(", ");
   return h("div", {id:"areaList"},
+    dice && s.area === "nearest" && h("div",{class:"muted"},`인원 ${countText(s)}은(는) 사용할 때 굴려서 정합니다. 가까운 순 후보:`),
     sure.length > 0 && h("div",null,h("b",null,`대상 ${sure.length}명: `), names(sure)),
     need > 0 && h("div",null,h("b",null,`거리가 같아 다음 중 ${need}명 무작위: `), names(tied)));
 }
@@ -1001,8 +1094,9 @@ async function fetchImage(u){
 function linkRow(go, direct, report){
   const input = h("input",{type:"url", placeholder:"또는 이미지 링크 (https://…)", "aria-label":"이미지 링크"});
   return h("div",{class:"row"}, input, btn("링크로 불러오기", async () => {
-    const u = input.value.trim(); if (!u) return;
+    let u = input.value.trim(); if (!u) return;
     try {
+      u = new URL(u).href;   // 공백·한글이 든 주소도 올바른 주소 형태로 바꿔 저장한다
       if (direct) { if (!/^https?:\/\//i.test(u)) throw 0; await new Promise((ok,no) => { const im = new Image(); im.onload = ok; im.onerror = no; im.src = u; }); go(null, u); }
       else await go(await fetchImage(u), u);
       input.value = "";
@@ -1560,9 +1654,6 @@ function roomTab(){
         r.round = 1; S.chars.forEach(c => { c.hp = c.hpMax; c.atf = c.atfMax; c.mp = c.mpMax; c.ap = c.apMax; c.ready = false; c.used = {}; });
         S.covers = S.covers.filter(c => !c.requested); UI.armed = {}; addLog("1턴 시작", "turn"); commit(); }))),
     h("div",{class:"block"}, h("h2",null,"규칙"),
-      h("label",{class:"f"},"사거리의 대각선 거리", h("select",{id:"rDiag",onchange:e => { r.diag = e.target.value; commit(); }},
-        h("option",{value:"one",selected:r.diag==="one"},"대각선 1칸 = 거리 1"),
-        h("option",{value:"two",selected:r.diag==="two"},"대각선 1칸 = 거리 2 (상하좌우만)"))),
       check("showEnemy","플레이어에게 적의 HP·AT필드 공개"),
       check("enemyOverlap","적끼리 겹침 허용")),
     h("div",{class:"block"}, h("h2",null,"화면 효과"),
@@ -1575,7 +1666,10 @@ function roomTab(){
     h("div",{class:"block"}, h("h2",null,"데이터"),
       h("p",{class:"muted",style:"margin:0"},"설정과 전투 상태는 이 브라우저에만 저장됩니다."),
       h("div",{class:"row"}, btn("내보내기", exportData), btn("불러오기", importData),
-        btn("예시로 초기화", () => openDialog("예시로 초기화", [h("p",null,"지금 만든 캐릭터, 스킬, 로그가 모두 지워집니다. 배경에 배치한 이미지는 남습니다.")], "초기화", () => { const decor = S.room.decor; S = sample(); S.room.decor = decor; UI.armed = {}; UI.focus = {}; UI.zoom = null; commit(); }), {class:"danger"})))
+        btn("예시로 초기화", () => openDialog("예시로 초기화", [h("p",null,"지금 만든 캐릭터, 스킬, 로그, 방 설정과 배경 편집으로 배치한 이미지가 모두 지워지고 처음 상태로 돌아갑니다.")], "초기화", () => {
+          S = sample(); S.room.cutSrc = {...DEFAULT_CUT}; UI.armed = {}; UI.focus = {}; UI.zoom = null; UI.picked = null; commit();
+          resetDecorMedia().then(() => { loadStanding(); for (const [k, u] of Object.entries(DEFAULT_CUT)) fetchCut(k, u); });
+        }), {class:"danger"})))
   ];
 }
 function listItem(e){
@@ -1703,11 +1797,9 @@ function editChar(c, isNew){
   }, !isNew && c.side==="enemy" ? [btn("삭제", () => remove("chars",c), {class:"danger"})] : []);
 }
 function editCover(c, isNew){
-  const f = {name:text("vName",c.name), w:num("vW",c.w,1,10), h:num("vH",c.h,1,10), hideName:h("input",{id:"vHide",type:"checkbox",checked:c.hideName})};
-  const color = colorPicker("vColor", hexColor(c.color));
-  openDialog(isNew?"엄폐물 추가":`${c.name} 편집`, [field("이름",f.name), h("div",{class:"grid2"}, field("크기 가로",f.w), field("크기 세로",f.h)),
-    h("label",{class:"c"}, f.hideName, h("span",null,"격자판에서 이름 숨기기 (벽처럼 표시)")), color.el], "저장", () => {
-    const next = {name:f.name.value.trim()||"엄폐물", hideName:f.hideName.checked, color:color.input.value, w:int(f.w.value,c.w,1,10), h:int(f.h.value,c.h,1,10)};
+  const f = {name:text("vName",c.name), w:num("vW",c.w,1,10), h:num("vH",c.h,1,10), ctype:select("vType", COVER_TYPES, c.ctype || "wall")};
+  openDialog(isNew?"엄폐물 추가":`${c.name} 편집`, [field("이름",f.name), field("종류",f.ctype), h("div",{class:"grid2"}, field("크기 가로",f.w), field("크기 세로",f.h))], "저장", () => {
+    const next = {name:f.name.value.trim()||"엄폐물", ...coverLook(f.ctype.value), w:int(f.w.value,c.w,1,10), h:int(f.h.value,c.h,1,10)};
     const seated = seat(c, next, isNew);
     if (!seated) return "그 크기로 놓을 빈자리가 없습니다.";
     Object.assign(c, seated); if (isNew) S.covers.push(c); commit();
@@ -1718,8 +1810,8 @@ function editSkill(s, isNew){
   const check = (id, v) => h("input",{id, type:"checkbox", checked:v});
   const f = {name:text("sName",s.name), type:select("sType",TYPES,s.type), jobs:h("input",{id:"sJobs",value:s.jobs.join(", "),placeholder:jobs0()}),
     ap:num("sAp",s.ap,0,99), uses:num("sUses",s.uses,0,99), judge:select("sJudge",JUDGES,s.judge), chance:num("sChance",s.chance,0,100),
-    limited:check("sLim",s.limited), range:num("sRange",s.range,0,99), power:text("sPower",s.power),
-    effect:select("sEffect",EFFECTS,s.effect), target:select("sTarget",TARGETS,s.target), area:select("sArea",AREAS,s.area), count:num("sCount",s.count,1,99), shared:check("sShared",s.shared), includeSelf:check("sSelf",s.includeSelf),
+    limited:check("sLim",s.limited), range:num("sRange",s.range,0,99), diagonal:check("sDiag",s.diagonal), power:text("sPower",s.power),
+    effect:select("sEffect",EFFECTS,s.effect), target:select("sTarget",TARGETS,s.target), area:select("sArea",AREAS,s.area), count:text("sCount",String(s.count)), lineRow:check("sRow",s.lineRow), lineCol:check("sCol",s.lineCol), spots:h("input",{id:"sSpots",value:s.spots.map(q => `${q.x+1},${q.y+1}`).join(" / "),placeholder:"예: 3,4 / 5,6 / 8,2"}), shared:check("sShared",s.shared), includeSelf:check("sSelf",s.includeSelf),
     state:select("sState",STATES,s.state), hpCond:select("sCond",{none:"제한 없음",lte:"이하만",gte:"이상만"},s.hpCond), hpValue:num("sHpv",s.hpValue,0,100),
     atfCond:select("sAtf",{none:"제한 없음",notFull:"최대보다 낮을 때만"},s.atfCond), ready:select("sReady",READY,s.ready), clearReady:check("sClear",s.clearReady),
     coverW:num("sCw",s.coverW,1,10), coverH:num("sCh",s.coverH,1,10), note:text("sNote",s.note)};
@@ -1727,26 +1819,36 @@ function editSkill(s, isNew){
   const list = () => f.jobs.value.split(",").map(j => j.trim()).filter(Boolean);
   const apField = field("소모 AP",f.ap);
   const coverBox = h("div",{class:"grid2"}, field("엄폐물 가로",f.coverW), field("엄폐물 세로",f.coverH));
+  const spotsBox = field("랜덤 이동 좌표 목록 (가로,세로 · 1부터 · 슬래시로 구분)", f.spots);
+  const lineBox = h("div",{class:"grid2"}, h("label",{class:"c"}, f.lineRow, h("span",null,"내 행 전체")), h("label",{class:"c"}, f.lineCol, h("span",null,"내 열 전체")));
+  const diagRow = h("label",{class:"c"}, f.diagonal, h("span",null,"사거리·돌진 방향에 대각선 포함 (끄면 상하좌우만)"));
   const sharedRow = h("label",{class:"c"}, f.shared, h("span",null,"판정과 위력을 한 번만 굴려 모든 대상에게 똑같이 적용"));
   const normalBox = h("div",{style:"display:flex;flex-direction:column;gap:12px"},
     h("div",{class:"grid2"}, field("판정",f.judge), field("고정 확률 (%)",f.chance)),
     h("label",{class:"c"}, f.limited, h("span",null,"사거리 제한 있음")),
-    field("사거리 (인접 N칸 이하)",f.range),
+    field("사거리 (인접 N칸 이하)",f.range), diagRow,
     h("div",{class:"grid2"}, field("효과",f.effect), field("위력 (예: 8, 10+3d6)",f.power)),
     h("div",{class:"grid2"}, field("대상",f.target), field("대상 상태",f.state)),
-    h("div",{class:"grid2"}, field("대상 범위",f.area), field("인원 N (가까운 순)",f.count)),
-    sharedRow,
+    h("div",{class:"grid2"}, field("대상 범위",f.area), field("인원 N (가까운 순 · 2, 1d2, 1+1d2)",f.count)),
+    lineBox, sharedRow,
     h("label",{class:"c"}, f.includeSelf, h("span",null,"자신도 대상으로 선택 가능")),
     h("div",{class:"grid2"}, field("대상 HP 조건",f.hpCond), field("기준 HP (%)",f.hpValue)),
     h("div",{class:"grid2"}, field("대상 AT필드 조건",f.atfCond), field("포지트론 라이플 차징 상태 조건",f.ready)),
     h("label",{class:"c"}, f.clearReady, h("span",null,"사용하면 성공·실패와 관계없이 포지트론 라이플 차징 상태 해제")));
   const sync = () => {
-    normalBox.hidden = f.type.value !== "normal"; coverBox.hidden = f.type.value !== "cover";
-    apField.firstChild.textContent = f.type.value === "move" ? "1칸당 AP" : "소모 AP";
-    f.range.disabled = !f.limited.checked; f.chance.disabled = f.judge.value !== "chance";
+    const type = f.type.value, aims = ["normal","pull","dash"].includes(type), lock = type !== "normal";
+    normalBox.hidden = !aims; coverBox.hidden = type !== "cover"; spotsBox.hidden = type !== "randMove";
+    apField.firstChild.textContent = type === "move" ? "1칸당 AP" : "소모 AP";
+    if (lock) { f.target.value = "enemy"; f.area.value = "single"; }   // 끌어당기기·돌진기는 상대편이 대상
+    if (type === "pull") f.effect.value = "none";
     const self = f.target.value === "self";
     if (self) f.area.value = "single";
-    f.area.disabled = self; f.count.disabled = f.area.value !== "nearest"; sharedRow.hidden = f.area.value === "single";
+    const line = f.area.value === "line";
+    f.limited.disabled = type === "dash" || line; f.range.disabled = !f.limited.checked || type === "dash" || line;
+    f.chance.disabled = f.judge.value !== "chance";
+    f.target.disabled = lock; f.area.disabled = self || lock; f.count.disabled = f.area.value !== "nearest"; lineBox.hidden = !line;
+    f.effect.disabled = type === "pull"; f.power.disabled = type === "pull";
+    sharedRow.hidden = f.area.value === "single" && type !== "dash";
   };
   [f.type, f.limited, f.judge, f.target, f.area].forEach(el => el.addEventListener("change", sync));
   openDialog(isNew?"스킬 추가":`${s.name} 편집`, [
@@ -1754,14 +1856,18 @@ function editSkill(s, isNew){
     field("사용 가능 직업 (쉼표로 구분, 비우면 모든 직업)",f.jobs),
     h("div",{class:"row"}, jobs.map(j => btn(j, () => { const a = list(); f.jobs.value = (a.includes(j)?a.filter(x=>x!==j):[...a,j]).join(", "); }))),
     h("div",{class:"grid2"}, apField, field("전투당 횟수 (0=무제한)",f.uses)),
-    coverBox, normalBox, field("설명",f.note)
+    coverBox, spotsBox, normalBox, field("설명",f.note)
   ], "저장", () => {
     if (!f.name.value.trim()) return "스킬 이름을 입력하세요.";
     const type = f.type.value;
-    if (type === "normal" && !["none","charge"].includes(f.effect.value) && !parsePower(f.power.value)) return "위력은 8, 1d6, 10+3d6 형식으로 입력하세요.";
+    if (["normal","dash"].includes(type) && !["none","charge"].includes(f.effect.value) && !parsePower(f.power.value)) return "위력은 8, 1d6, 10+3d6 형식으로 입력하세요.";
+    if (type === "normal" && f.area.value === "nearest" && !parsePower(f.count.value)) return "인원 N은 2, 1d2, 1+1d2 형식으로 입력하세요.";
+    if (type === "normal" && f.area.value === "line" && !f.lineRow.checked && !f.lineCol.checked) return "내 행이나 내 열을 하나 이상 선택하세요.";
+    const spots = [...f.spots.value.matchAll(/(\d+)\s*[,，]\s*(\d+)/g)].map(m => ({x:int(m[1],1,1,40)-1, y:int(m[2],1,1,40)-1}));
+    if (type === "randMove" && !spots.length) return "좌표를 하나 이상 입력하세요. (예: 3,4 / 5,6)";
     Object.assign(s, {name:f.name.value.trim(), type, jobs:list(), ap:int(f.ap.value,s.ap,0,99), uses:int(f.uses.value,s.uses,0,99),
-      judge:type==="normal"?f.judge.value:"auto", chance:int(f.chance.value,s.chance,0,100), limited:f.limited.checked, range:int(f.range.value,s.range,0,99),
-      power:parsePower(f.power.value)?f.power.value.trim():"0", effect:type==="normal"?f.effect.value:"none", target:f.target.value, area:type==="normal"&&f.target.value!=="self"?f.area.value:"single", count:int(f.count.value,s.count,1,99), shared:f.shared.checked, includeSelf:f.includeSelf.checked,
+      judge:["normal","pull","dash"].includes(type)?f.judge.value:"auto", chance:int(f.chance.value,s.chance,0,100), limited:f.limited.checked, range:int(f.range.value,s.range,0,99), diagonal:f.diagonal.checked,
+      power:parsePower(f.power.value)?f.power.value.trim():"0", effect:["normal","dash"].includes(type)?f.effect.value:"none", target:["pull","dash"].includes(type)?"enemy":f.target.value, area:type==="normal"&&f.target.value!=="self"?f.area.value:"single", count:parsePower(f.count.value)?f.count.value.replace(/\s/g,""):"2", lineRow:f.lineRow.checked, lineCol:f.lineCol.checked, spots, shared:f.shared.checked, includeSelf:f.includeSelf.checked,
       state:f.state.value, hpCond:f.hpCond.value, hpValue:int(f.hpValue.value,s.hpValue,0,100), atfCond:f.atfCond.value,
       ready:type==="normal"?f.ready.value:"any", clearReady:type==="normal"&&f.clearReady.checked,
       coverW:int(f.coverW.value,s.coverW,1,10), coverH:int(f.coverH.value,s.coverH,1,10), note:f.note.value.trim()});
@@ -1798,7 +1904,8 @@ function importData(){
   openDialog("데이터 불러오기", [area], "불러오기", () => {
     try { S = normalize(JSON.parse(area.value)); } catch { return "읽을 수 없는 데이터입니다."; }
     S.room.panelOpacity = 80;   // 옛 화면 배경 옵션 값은 쓰지 않는다
-    UI.armed = {}; UI.focus = {}; UI.zoom = null; commit(); loadStanding(); loadDecor();
+    UI.armed = {}; UI.focus = {}; UI.zoom = null; UI.picked = null; commit(); loadStanding();
+    resetDecorMedia().then(loadDecor);   // 이전 방의 꾸미기 이미지를 비우고, 불러온 데이터의 링크에서 다시 받는다
     for (const [k, u] of Object.entries(S.room.cutSrc)) fetchCut(k, u);
   });
 }
@@ -1892,7 +1999,7 @@ function slide(el, from, to){
 /* 전투 연출: cast = 스킬 사용자가 좌우로 흔들림, hit = 맞은 토큰이 테마색으로 깜빡임.
    연출 중에 화면을 다시 그려도 이어지도록 시작 시각을 기억한다 */
 const FX = [];
-const HARM = ["damage","atfBreak","mental"];
+const HARM = ["damage","atfBreak","mental","sync"];
 function playFxLocal(id, kind, delay=0, data){
   const i = FX.findIndex(f => f.id === id && f.kind === kind); if (i >= 0) FX.splice(i,1);
   FX.push({...data, id, kind, delay, at:performance.now() + delay, ms:{cast:450, hit:700, change:1600}[kind], fresh:true});
@@ -1991,7 +2098,7 @@ function renderGrid(){
   G.classList.toggle("placing", !!a && isPlacing(a.s));
   const area = new Map();   // 범위 표시를 할 칸
   const shade = (x,y) => area.set(`${x},${y}`, {x,y,w:1,h:1});
-  if (a && a.s.type === "move") {
+  if (a && ["move","dash"].includes(a.s.type)) {
     /* 남은 AP로 옮겨 갈 수 있는 칸 */
     const cells = new Set();
     for (let y=0; y<=S.room.rows-a.c.h; y++) for (let x=0; x<=S.room.cols-a.c.w; x++)
@@ -2001,17 +2108,18 @@ function renderGrid(){
   }
   if (a && needsTarget(a.s) && a.s.limited) {
     for (let y=0; y<S.room.rows; y++) for (let x=0; x<S.room.cols; x++)
-      if (distance(a.c, {x,y,w:1,h:1}) <= a.s.range) shade(x,y);
+      if (distance(a.c, {x,y,w:1,h:1}, a.s.diagonal) <= a.s.range) shade(x,y);
   }
   const walls = S.covers.filter(c => c.x !== null);
   const groups = [...new Set(walls.map(c => hexColor(c.color)))].flatMap(color => coverGroups(walls.filter(c => hexColor(c.color) === color)));
-  const tiles = walls.flatMap(c => Array.from({length:c.w*c.h}, (_,i) => ({x:c.x + i%c.w, y:c.y + Math.floor(i/c.w), color:hexColor(c.color)})));
-  tiles.forEach(t => area.delete(`${t.x},${t.y}`));   // 엄폐물 칸에는 범위를 겹쳐 그리지 않는다
+  const tiles = walls.filter(c => c.ctype !== "cover").flatMap(c => Array.from({length:c.w*c.h}, (_,i) => ({x:c.x + i%c.w, y:c.y + Math.floor(i/c.w), color:hexColor(c.color), ctype:c.ctype || "wall"})));
+  tiles.forEach(t => { if (t.ctype === "wall") area.delete(`${t.x},${t.y}`); });   // 벽 칸에는 범위를 겹쳐 그리지 않는다
   if (area.size) G.append(rangeArt([...area.values()]));
   for (const t of tiles) {
-    const d = h("div",{class:"cover-tile" + (t.color === COVER_RED ? "" : " solid")});
+    const d = h("div",{class:"cover-tile" + (t.ctype === "wall" ? "" : " zone")});   // 벽: 붉은 빗금, 영역: 주황 반투명
     place(d,t.x,t.y,1,1); d.style.setProperty("--cc", t.color); G.append(d);
   }
+  for (const e of walls) if (e.ctype === "cover") { const r = h("div",{class:"cover-ring"}); place(r,e.x,e.y,e.w,e.h); G.append(r); }   // 엄폐물: 굵은 주황 인아웃 테두리
   /* 한 덩어리 안에서 같은 이름은 가장 큰 조각에 한 번만 적는다 */
   const named = new Set(groups.flatMap(g => [...new Map(g.filter(c => !c.hideName).sort((a,b) => a.w*a.h - b.w*b.h).map(c => [c.name, c.id])).values()]));
   for (const e of placed()) {
@@ -2085,7 +2193,7 @@ const ARROWS = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]
 const selectedCover = () => { const e = focused(); return isGM() && e && !e.side ? e : null; };
 function pasteCover(){
   const src = UI.clip, at = UI.hover || src;
-  const body = {id:uid(), name:src.name, hideName:src.hideName, color:src.color, w:src.w, h:src.h, requested:false, x:null, y:null};
+  const body = {id:uid(), name:src.name, ...coverLook(src.ctype || "wall"), w:src.w, h:src.h, requested:false, x:null, y:null};
   /* 마우스가 가리키는 칸(없으면 원본 자리)에서 가장 가까운 빈자리 */
   let best = null, score = Infinity;
   for (let y=0; y<=S.room.rows-body.h; y++) for (let x=0; x<=S.room.cols-body.w; x++) {
@@ -2100,7 +2208,7 @@ function coverKey(ev){
   const c = selectedCover(), mod = (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey;
   /* 한글 입력 상태에서도 동작하도록 ev.code로 판별. 글자를 드래그해 둔 경우의 복사는 그대로 둔다 */
   if (mod && ev.code === "KeyC" && c && !String(getSelection())) {
-    UI.clip = {name:c.name, hideName:c.hideName, color:c.color, w:c.w, h:c.h, x:c.x, y:c.y}; toast(`${c.name}${objectParticle(c.name)} 복사했습니다.`);
+    UI.clip = {name:c.name, ctype:c.ctype || "wall", w:c.w, h:c.h, x:c.x, y:c.y}; toast(`${c.name}${objectParticle(c.name)} 복사했습니다.`);
   } else if (mod && ev.code === "KeyV" && UI.clip) {
     if (!ev.repeat) pasteCover();
   } else if (!mod && (ev.key === "Delete" || ev.key === "Backspace") && c) {
@@ -2166,7 +2274,7 @@ function renderAction(){
   } else {
     const f = focused(), t = f && f.side ? f : null;
     title = `${c.name} · ${s.name} → ${t?t.name:"대상 미선택"}`;
-    detail = [judgeText(s,c), `AP ${s.ap}`, t && t.x !== null && `거리 ${distance(c,t)}${s.limited?` / 사거리 ${s.range}`:""}`];
+    detail = [judgeText(s,c), `AP ${s.ap}`, t && t.x !== null && `거리 ${distance(c,t,s.diagonal)}${s.limited?` / 사거리 ${s.range}`:""}`];
     err = casterError(c,s) || targetError(c,s,t); run = () => useSkill(c,s,t);
   }
   A.replaceChildren(
@@ -2186,9 +2294,8 @@ function renderPop(){
   P.dataset.id = e.id;
   P.append(btn("✕", () => { delete UI.pop[viewer]; if (!a) UI.focus[viewer] = null; render(); }, {class:"close", "aria-label":"닫기"}));   // 대상 지정 중에는 선택을 남긴다
   if (!e.side) {
-    P.append(h("div",{class:"who"}, pic(e,""), h("div",null, h("h3",null,e.name), h("span",{class:"tag cover"},"엄폐물"), h("div",{class:"muted"},`크기 ${sizeText(e)}`))),
-      h("label",{class:"c"}, h("input",{type:"checkbox",id:"vHideQuick",checked:e.hideName,onchange:ev => { e.hideName = ev.target.checked; commit(); }}), h("span",null,"격자판에서 이름 숨기기")),
-      colorPicker("vColorQuick", hexColor(e.color), v => { e.color = v; commit(); }).el,
+    P.append(h("div",{class:"who"}, pic(e,""), h("div",null, h("h3",null,e.name), h("span",{class:"tag cover"},COVER_NAMES[e.ctype || "wall"]), h("div",{class:"muted"},`크기 ${sizeText(e)}`))),
+      (() => { const sel = select("vTypeQuick", COVER_TYPES, e.ctype || "wall"); sel.onchange = () => { Object.assign(e, coverLook(sel.value)); commit(); }; return field("종류", sel); })(),
       btn("편집·삭제", () => editCover(e)),
       h("p",{class:"muted",style:"margin:0"},"Ctrl+C 복사 · Ctrl+V 마우스 위치에 붙여넣기 · Delete 삭제 (Mac은 ⌘)"));
     return placePop();
@@ -2355,6 +2462,15 @@ function replaceDecorDialog(){
     onchange:e => { const f = e.target.files[0]; if (f) done(f); }});
   openDialog("이미지 교체", [h("p",{class:"muted",style:"margin:0"},"위치와 크기는 그대로 두고 이미지만 바꿉니다."), field("파일 선택", file),
     linkRow(done, false, t => { $("dlgErr").textContent = t; })], null, null);
+}
+/* 꾸미기 이미지 파일을 모두 비운다(불러오기·초기화 직전). 같은 이름의 옛 이미지가 남아 보이지 않도록 메모리와 보관함 모두 지운다 */
+async function resetDecorMedia(){
+  for (const id of Object.keys(DECOR)) { if (String(DECOR[id]).startsWith("blob:")) URL.revokeObjectURL(DECOR[id]); delete DECOR[id]; }
+  renderDecor();
+  try {
+    const keys = await bgStoreRaw("readonly", st => st.getAllKeys());
+    for (const k of keys) if (String(k).startsWith("decor:")) await bgStore("readwrite", st => st.delete(k));   // 접속 중인 플레이어에게도 지움이 전달된다
+  } catch {}
 }
 async function loadDecor(){
   for (const d of S.room.decor) {
@@ -2661,7 +2777,7 @@ function sendAct(m){
 /* 플레이어의 스킬 사용은 GM에게 요청만 보낸다. 실제 판정은 GM 쪽에서 최신 상태로 다시 검사한다 */
 function useSkill(c,s,t){
   if (!ONLINE || NET.host) return useSkillLocal(c,s,t);
-  return casterError(c,s) || (isArea(s) ? blockReason(c,s) : targetError(c,s,t)) || sendAct({k:"skill", c:c.id, s:s.id, t2:t && t.id});
+  return useError(c,s,t) || sendAct({k:"skill", c:c.id, s:s.id, t2:t && t.id});
 }
 function applyPlacement(c,s,p){
   if (!ONLINE || NET.host) return applyPlacementLocal(c,s,p);
