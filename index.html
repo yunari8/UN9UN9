@@ -1515,8 +1515,8 @@ function roomTab(){
     h("div",{class:"grid2"}, h("label",{class:"f"},"가로 칸 (4~40)",cols), h("label",{class:"f"},"세로 칸 (4~40)",rows)),
     btn("이름·격자 적용", apply, {class:"primary"}),
     h("div",{class:"block"}, h("h2",null,"전투 진행"),
-      btn(`${r.round+1}턴 시작 (AP 초기화)`, () => { r.round++; S.chars.forEach(c => c.ap = c.apMax); addLog(`${r.round}턴 시작`, "turn"); showCut({round:r.round}); commit(); }),
-      btn("전투 종료", () => { UI.armed = {}; addLog("전투 종료", "turn"); showCut({banner:"전투 종료"}); commit(); }, {id:"endBattle"}),
+      btn(`${r.round+1}턴 시작 (AP 초기화)`, () => { r.round++; S.chars.forEach(c => c.ap = c.apMax); addLog(`${r.round}턴 시작`, "turn"); showCut({round:r.round}); if (NET.host) bcast({t:"turn", round:r.round}); commit(); }),
+      btn("전투 종료", () => { UI.armed = {}; addLog("전투 종료", "turn"); showCut({banner:"전투 종료"}); if (NET.host) bcast({t:"turn", banner:"전투 종료"}); commit(); }, {id:"endBattle"}),
       btn("전투 초기화 (1턴부터)", () => openDialog("전투 초기화", [h("p",null,"수치와 사용 횟수를 되돌리고, 요청으로 설치한 엄폐물을 치웁니다. 캐릭터 위치는 그대로입니다.")], "초기화", () => {
         r.round = 1; S.chars.forEach(c => { c.hp = c.hpMax; c.atf = c.atfMax; c.mp = c.mpMax; c.ap = c.apMax; c.ready = false; c.used = {}; });
         S.covers = S.covers.filter(c => !c.requested); UI.armed = {}; addLog("1턴 시작", "turn"); commit(); }))),
@@ -2578,6 +2578,7 @@ function clientGot(m){
   }
   else if (m.t === "file") applyFile(m);
   else if (m.t === "fx") playFxLocal(...m.a);
+  else if (m.t === "turn") showCut({round:m.round, banner:m.banner});
   else if (m.t === "cut") { const c = charById(m.c), s = S.skills.find(x => x.id === m.s); if (c && s && S.room.cutin) showCut({caster:c, skill:s, success:!!m.ok}); }
   else if (m.t === "ack") { if (m.err) toast(m.err); }
   else if (m.t === "peers") { NET.peers = m.n; renderViewers(); }
