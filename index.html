@@ -381,15 +381,30 @@ body.editing #decor img{cursor:move;touch-action:none;outline:1px dashed #fff6}
 </dialog>
 
 <div id="gate"><div>
-  <h2>TRPG 전투판 입장</h2>
-  <p class="muted">GM이 알려준 방 코드와 패스워드를 입력하세요. (빌드 v4)</p>
-  <input id="gateRoom" list="rooms" placeholder="방 코드 (영문 소문자·숫자)" autocomplete="off"><datalist id="rooms"></datalist>
-  <input id="gatePw" type="password" placeholder="패스워드" autocomplete="off">
-  <button id="gateGo" class="primary" type="button">입장</button>
-  <button id="gateOff" type="button">혼자 테스트하기</button>
+  <h2>TRPG 전투판</h2>
+  <div class="tabs" role="tablist">
+    <button id="tabGm" type="button" role="tab" aria-selected="true">GM 입장</button>
+    <button id="tabPl" type="button" role="tab" aria-selected="false">PL 입장</button>
+  </div>
+  <section id="paneGm">
+    <input id="gmPw" type="password" placeholder="GM 패스워드" autocomplete="off">
+    <button id="gmGo" class="primary" type="button">입장</button>
+    <button id="gateOff" type="button">혼자 테스트하기</button>
+  </section>
+  <section id="paneRooms" hidden>
+    <b>방 목록</b>
+    <div id="roomList"></div>
+    <div class="row"><input id="newRoom" placeholder="새 방 코드 (영문 소문자·숫자)" autocomplete="off"><button id="roomAdd" type="button">방 만들기</button></div>
+    <p class="muted" style="margin:0">방 코드는 플레이어가 입장할 때 쓰는 이름이에요.</p>
+  </section>
+  <section id="panePl" hidden>
+    <input id="gateRoom" placeholder="방 코드" autocomplete="off">
+    <input id="gatePw" type="password" placeholder="패스워드" autocomplete="off">
+    <button id="gateGo" class="primary" type="button">입장</button>
+  </section>
   <p id="gateMsg" class="muted" role="status"></p>
 </div></div>
-<style>#gate{position:fixed;inset:0;z-index:9999;background:#000e;display:grid;place-items:center}#gate[hidden]{display:none}#gate>div{background:var(--panel);border:1px solid var(--edge);padding:20px;width:min(340px,90vw);display:flex;flex-direction:column;gap:10px}#gateMsg{min-height:1.5em;margin:0}</style>
+<style>#gate{position:fixed;inset:0;z-index:9999;background:#000e;display:grid;place-items:center}#gate[hidden],#gate [hidden]{display:none}#gate>div{background:var(--panel);border:1px solid var(--edge);padding:20px;width:min(380px,92vw);max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:12px}#gate section{display:flex;flex-direction:column;gap:10px}#gate h2{margin:0}#gate .tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}#gate .tabs button[aria-selected="true"]{font-weight:700;box-shadow:inset 0 -3px 0 #FEB530}#roomList{display:flex;flex-direction:column;gap:8px}#roomList .row{justify-content:space-between;align-items:center}#gateMsg{min-height:1.5em;margin:0}</style>
 <script>
 "use strict";
 const APP = "trpg-battle-v1";
@@ -2558,7 +2573,7 @@ async function applyFile(m){
 }
 /* ── 방장(GM) ── */
 function startHost(code){
-  const peer = NET.peer = new Peer("tbattle-" + code);
+  NET.peer?.destroy(); const peer = NET.peer = new Peer("tbattle-" + code);
   peer.on("open", async () => { await useRoom(code); ONLINE = NET.host = true; NET.role = viewer = "gm"; UI.gmMode = "panel"; gateDone(); });
   peer.on("error", e => gateMsg(e.type === "unavailable-id" ? "이 방 코드로 이미 방이 열려 있습니다. 다른 탭·기기에서 GM으로 열었는지 확인하세요." : "연결 오류: " + e.type));
   peer.on("connection", conn => {
@@ -2637,6 +2652,7 @@ function renderViewers(){
     panel && btn("배경 편집", () => setEdit(!UI.edit), {id:"editToggle", "aria-pressed":UI.edit}),
     gm && view("GM", panel, () => setView("gm")),
     ...(gm ? foes.map(c => view(`적 ${c.name}`, UI.gmMode === c.id, () => setView("gm", c.id), {"data-foe":c.id})) : []),
+    gm && btn("방 목록", leaveRoom),
     gm && btn("패스워드", editPw),
     h("span", null, `${gm ? "GM" : charById(viewer)?.name || viewer} · 방 ${NET.code} · 접속 ${NET.peers}명 · v4`)
   ].filter(Boolean));
@@ -2676,21 +2692,65 @@ async function useRoom(code){
   if (copied) toast("기존 테스트 데이터를 이 방으로 복사해 시작했습니다.");
   else if (fresh) seedDefaults();
 }
+const roomList = () => { try { return JSON.parse(localStorage.getItem(APP+"-rooms") || "[]"); } catch { return []; } };
+const saveRooms = l => { try { localStorage.setItem(APP+"-rooms", JSON.stringify(l)); } catch {} };
+const roomName = code => { try { return JSON.parse(localStorage.getItem(APP+"-r-"+code))?.room?.name || ""; } catch { return ""; } };
+function enterRoom(code){
+  if (typeof Peer === "undefined") return gateMsg("연결 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.");
+  gateMsg("방을 여는 중…"); startHost(code);
+}
+function deleteRoom(code){
+  if (!confirm(`방 "${code}"을(를) 삭제할까요?\n이 방의 설정·전투 기록·이미지가 이 기기에서 모두 지워지고 되돌릴 수 없습니다.`)) return;
+  const k = APP + "-r-" + code;
+  try { for (const x of ["", "-viewer", "-gmMode"]) localStorage.removeItem(k + x); } catch {}
+  try { indexedDB.deleteDatabase(k); } catch {}
+  saveRooms(roomList().filter(r => r !== code)); renderRooms(); gateMsg("방을 삭제했습니다.");
+}
+function renderRooms(){
+  const l = roomList();
+  $("roomList").replaceChildren(...(l.length ? l.map(code => h("div",{class:"row"},
+    h("span",null, h("b",null,code), " ", h("span",{class:"muted"}, roomName(code))),
+    h("span",{class:"row"}, btn("접속", () => enterRoom(code), {class:"primary"}), btn("삭제", () => deleteRoom(code), {class:"danger"}))))
+    : [h("p",{class:"muted",style:"margin:0"},"만든 방이 없습니다. 아래에서 새 방을 만들어 주세요.")]));
+}
+function leaveRoom(){
+  if (confirm("방을 닫고 방 목록으로 돌아갈까요?\n접속 중인 플레이어의 연결이 끊어집니다.")) location.reload();
+}
 function startOnline(){
+  let gmIn = false; try { gmIn = sessionStorage.getItem(APP+"-gm") === "1"; } catch {}
+  const pane = which => {
+    const gm = which === "gm";
+    $("tabGm").setAttribute("aria-selected", gm); $("tabPl").setAttribute("aria-selected", !gm);
+    $("paneGm").hidden = !gm || gmIn; $("paneRooms").hidden = !gm || !gmIn; $("panePl").hidden = gm; gateMsg("");
+    if (gm && gmIn) renderRooms();
+  };
+  $("tabGm").onclick = () => pane("gm"); $("tabPl").onclick = () => pane("pl");
+  const gmGo = () => {
+    if ($("gmPw").value.trim() !== pwCfg().gm) return gateMsg("패스워드가 맞지 않습니다.");
+    gmIn = true; try { sessionStorage.setItem(APP+"-gm", "1"); } catch {}
+    pane("gm");
+  };
+  $("gmGo").onclick = gmGo; $("gmPw").onkeydown = e => { if (e.key === "Enter") gmGo(); };
+  $("roomAdd").onclick = () => {
+    const code = $("newRoom").value.trim().toLowerCase();
+    if (!/^[a-z0-9-]{3,30}$/.test(code)) return gateMsg("방 코드는 영문 소문자·숫자·하이픈 3~30자로 입력하세요.");
+    if (roomList().includes(code)) return gateMsg("이미 있는 방 코드입니다.");
+    saveRooms([...roomList(), code]); $("newRoom").value = ""; renderRooms(); gateMsg("방을 만들었습니다. 접속을 눌러 여세요.");
+  };
+  $("newRoom").onkeydown = e => { if (e.key === "Enter") $("roomAdd").click(); };
+  $("gateOff").onclick = () => { $("gate").hidden = true; if (FRESH0) seedDefaults(); };
   let saved = ""; try { saved = localStorage.getItem(APP+"-room") || ""; } catch {}
   $("gateRoom").value = saved;
-  try { $("rooms").replaceChildren(...JSON.parse(localStorage.getItem(APP+"-rooms") || "[]").map(r => h("option", {value:r}))); } catch {}
-  $("gateOff").onclick = () => { $("gate").hidden = true; if (FRESH0) seedDefaults(); };
   const go = () => {
     const code = $("gateRoom").value.trim().toLowerCase().replace(/[^a-z0-9-]/g, ""), pw = $("gatePw").value.trim();
     if (typeof Peer === "undefined") return gateMsg("연결 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.");
-    if (!code) return gateMsg("방 코드를 영문 소문자·숫자로 입력하세요.");
+    if (!code) return gateMsg("방 코드를 입력하세요.");
     if (!pw) return gateMsg("패스워드를 입력하세요.");
     try { localStorage.setItem(APP+"-room", code); } catch {}
-    $("gateGo").disabled = true; gateMsg("연결 중…");
-    if (pw === pwCfg().gm) startHost(code); else joinRoom(code, pw);
+    $("gateGo").disabled = true; gateMsg("연결 중…"); joinRoom(code, pw);
   };
   $("gateGo").onclick = go; $("gatePw").onkeydown = e => { if (e.key === "Enter") go(); };
+  pane("gm");
 }
 
 S = load();
