@@ -2749,7 +2749,7 @@ window.addEventListener("resize", () => { if (!S || CUT.busy) return; $("ctx").h
 
 /* ───────── 온라인(P2P): GM 브라우저가 방장(서버 역할), 플레이어는 같은 방 코드로 접속 ─────────
    모든 행동은 방장이 한 줄로 받아 최신 상태에서 규칙을 다시 검사한 뒤 실행하므로 동시에 눌러도 충돌하지 않는다 */
-const DEF_PW = {gm:"gm", p1:"pc1", p2:"pc2", p3:"pc3", p4:"pc4"}, MAX_DEVICES = 10;
+const DEF_PW = {gm:"gmxpem", p1:"pc1", p2:"pc2", p3:"pc3", p4:"pc4"}, MAX_DEVICES = 10;
 const NET = {host:false, peer:null, conns:new Map(), conn:null, role:null, peers:1, ready:false, pics:{}, sig:{}, n:0, fq:Promise.resolve()};
 const pwCfg = () => { try { return {...DEF_PW, ...JSON.parse(localStorage.getItem(APP+"-pwcfg") || "{}")}; } catch { return {...DEF_PW}; } };
 const gateMsg = t => { $("gateMsg").textContent = t; };
