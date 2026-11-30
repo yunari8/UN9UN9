@@ -9,6 +9,7 @@
 <title>TRPG 전투판</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tinos:wght@400;700&family=Noto+Serif+KR:wght@400;700;900&display=swap">
 <style>
 /* layout: 상단 바 / 빈 공간(배경 꾸미기) · 격자판 · 우 패널(캐릭터·GM 패널 + 전투 로그)
    층: 배경색(#0E0E0E) → 꾸미기 이미지(#decor) → UI(#app, 적 체력바, 팝업) */
@@ -152,13 +153,14 @@ dt{font-size:11px;color:var(--muted)} dd{margin:0;font-weight:700;overflow-wrap:
 .tok.enemy{z-index:1}
 .tok.enemy>.face{border-color:var(--enemy);color:var(--enemy);border-radius:6%}
 .tok.cover{z-index:0}
-.tok.cover>.face{border:2px solid transparent;border-radius:4px;color:var(--fg);font-size:12px;background:none}
+.tok.cover>.face{border:2px solid transparent;border-radius:4px;color:var(--fg);font-size:12px;background:none;display:flex;align-items:center;justify-content:center;overflow:visible}
 /* 이동·사거리 범위: 빗금과 바깥 테두리. 가산 합성이라 격자선이 비친다 */
 #rangeArt{position:absolute;left:0;top:0;pointer-events:none;mix-blend-mode:screen}
 #rangeArt path{fill:url(#hatch);stroke:var(--cover);stroke-width:2}
 #rangeArt .cv-bg{fill:#000}
 #rangeArt .cv-stripe{fill:color-mix(in srgb,var(--cover) 55%,#000)}
-.tok.cover .face span{background:var(--panel);border-radius:3px;padding:0 4px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* 영역 이름: 배경 없이 검은 글자. 크기는 칸에 비례하고, 칸보다 커도 잘리지 않는다 */
+.tok.cover .face span{color:#000;font-size:calc(var(--cell)*var(--ns)/100);line-height:1.1;white-space:nowrap;pointer-events:none;text-shadow:none}
 .tok.stacked{padding:0}
 .tok.stacked>.face{position:absolute;right:1px;bottom:1px;width:68%;height:68%;font-size:calc(var(--cell)*.3);box-shadow:0 0 0 2px var(--grid-bg)}
 .tok.stacked>.nm,.tok.stacked>.hp{display:none}
@@ -416,7 +418,7 @@ body.editing #decor img{cursor:move;touch-action:none;outline:1px dashed #fff6}
     <button id="gateGo" class="primary" type="button">입장</button>
   </section>
   <p id="gateMsg" class="muted" role="status"></p>
-  <p class="muted" style="margin:0;font-size:11px">빌드 2026-11-29 · 링크 저장 점검판</p>
+  <p class="muted" style="margin:0;font-size:11px">빌드 2026-11-30 · 영역 이름 볼드 옵션판</p>
 </div></div>
 <style>.cover-tile.zone{--ca:48%}.cover-ring{position:absolute;pointer-events:none;box-sizing:border-box;border-radius:3px;z-index:1;box-shadow:0 0 0 3px #ffb62e,inset 0 0 0 3px #ffb62e}</style>
 <style>#gate{position:fixed;inset:0;z-index:9999;background:#000e;display:grid;place-items:center}#gate[hidden],#gate [hidden]{display:none}#gate>div{background:var(--panel);border:1px solid var(--edge);padding:20px;width:min(380px,92vw);max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:12px}#gate section{display:flex;flex-direction:column;gap:10px}#gate h2{margin:0}#gate .tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}#gate .tabs button[aria-selected="true"]{font-weight:700;box-shadow:inset 0 -3px 0 #FEB530}#roomList{display:flex;flex-direction:column;gap:8px}#roomList .row{justify-content:space-between;align-items:center}#gateMsg{min-height:1.5em;margin:0}</style>
@@ -484,6 +486,16 @@ const COVER_ORANGE = "#ffb62e", SYNC_COLOR = "#c2379d", SAN_COLOR = "#ff8fc9";  
 const COVER_NAMES = {wall:"벽", area:"영역", cover:"엄폐물"};
 const COVER_TYPES = {wall:"벽 (붉은색 · 이름 숨김 · 캐릭터와 겹칠 수 없음)", area:"영역 (주황색 · 이름 표시 · 캐릭터와 겹칠 수 있음)", cover:"엄폐물 (주황 굵은 테두리 · 이름 숨김 · 겹칠 수 있음 · 공격을 막고 사라짐)"};
 const coverLook = t => ({ctype:t, color:t === "wall" ? COVER_RED : COVER_ORANGE, hideName:t !== "area"});
+/* 영역 이름의 글꼴. custom은 GM이 올린 글꼴 파일 */
+const AREA_FONTS = {
+  serif:{label:"세리프 (Times 계열)", family:'"Times New Roman",Tinos,"Noto Serif KR",serif', weight:400, bold:700, squeeze:.85},   // squeeze: 가로 폭 비율(장평)
+  heavy:{label:"명조 (Noto Serif)", family:'"Noto Serif KR",serif', weight:400, bold:900},
+  sans:{label:"고딕", family:'"IBM Plex Sans KR",system-ui,sans-serif', weight:400, bold:700},
+  custom:{label:"올린 글꼴 파일", family:'AreaCustom,"Noto Serif KR",serif', weight:400, bold:700}
+};
+const NAME_SIZE = 36;   // 영역 이름의 기본 글자 크기(한 칸의 %)
+const nameLook = c => ({nameFont:Object.hasOwn(AREA_FONTS, c.nameFont) ? c.nameFont : "serif", nameSize:int(c.nameSize,NAME_SIZE,10,300), nameBold:c.nameBold === undefined ? c.nameFont === "heavy" : !!c.nameBold});   // 이전판의 '굵은 명조'는 볼드를 켠 상태로
+const nameStyle = c => { const {nameFont, nameSize, nameBold} = nameLook(c), f = AREA_FONTS[nameFont]; return `--ns:${nameSize};font-family:${f.family};font-weight:${nameBold ? f.bold : f.weight};transform:scaleX(${f.squeeze || 1})`; };
 const hexColor = v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : COVER_RED;
 const PRESET = 1;   // 기본 수치를 바꾸면 올린다: 저장돼 있던 데이터에도 한 번 적용
 function sample(){
@@ -568,7 +580,7 @@ function normalize(raw){
     c.side = "pc"; if (old) c.job = JOBS[i];
   });
   chars.forEach(c => { if (!/^p[1-4]$/.test(c.id)) c.side = "enemy"; });
-  const covers = (Array.isArray(raw.covers)?raw.covers:[]).filter(Boolean).map(c => ({id:newId(c.id), name:str(c.name,"엄폐물"), requested:!!c.requested, ...coverLook(pick(c.ctype, COVER_TYPES, c.requested ? "cover" : "wall")), ...pos(c)}));
+  const covers = (Array.isArray(raw.covers)?raw.covers:[]).filter(Boolean).map(c => ({id:newId(c.id), name:str(c.name,"엄폐물"), requested:!!c.requested, ...coverLook(pick(c.ctype, COVER_TYPES, c.requested ? "cover" : "wall")), ...nameLook(c), ...pos(c)}));
   /* 이전 규칙의 데이터: 플레이어 스킬은 새 목록으로 바꾸고 적 전용 스킬은 고정 확률로 유지한다 */
   const legacyDiag = (raw.room && raw.room.diag) !== "two";   // 예전 방 설정(대각선 거리)을 스킬별 옵션으로 옮긴다
   const spotList = v => (Array.isArray(v) ? v : []).slice(0,50).map(q => ({x:int(q && q.x,0,0,39), y:int(q && q.y,0,0,39)}));
@@ -688,8 +700,28 @@ const blockReason = (c,s) => casterError(c,s)
 const useError = (c,s,t) => casterError(c,s) || (s.type === "randMove" ? randError(c,s) : isArea(s) ? blockReason(c,s) : targetError(c,s,t));
 const coverAt = t => S.covers.find(o => o.ctype === "cover" && o.x !== null && overlap(o,t));
 
-/* 배치형 스킬: 이동은 상하좌우 한 칸마다 AP가 들고, 엄폐물은 위치와 관계없이 고정 AP */
-const placeCost = (c,s,p) => s.type === "move" ? (p ? s.ap * (Math.abs(p.x-c.x) + Math.abs(p.y-c.y)) : 0) : s.ap;
+/* 벽: 이동 경로를 막는다. 엄폐물·영역·다른 캐릭터는 지나갈 수 있다(도착 자리는 placeError로 따로 확인) */
+const wallHit = box => S.covers.some(o => o.x !== null && ctypeOf(o) === "wall" && overlap(box,o));
+/* 상하좌우 한 칸씩 벽을 피해 갈 때, 도착할 수 있는 자리("x,y")마다의 최소 걸음 수. 몸 크기 전체가 지나갈 수 있어야 한다 */
+function moveSteps(c){
+  const steps = new Map([[`${c.x},${c.y}`, 0]]), queue = [{x:c.x, y:c.y, n:0}];
+  for (let i=0; i<queue.length; i++) {
+    const q = queue[i];
+    for (const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+      const x = q.x+dx, y = q.y+dy, k = `${x},${y}`;
+      if (steps.has(k) || x < 0 || y < 0 || x+c.w > S.room.cols || y+c.h > S.room.rows || wallHit({x, y, w:c.w, h:c.h})) continue;
+      steps.set(k, q.n+1); queue.push({x, y, n:q.n+1});
+    }
+  }
+  return steps;
+}
+/* 배치형 스킬: 이동은 벽을 돌아가는 최단 경로의 한 칸마다 AP가 들고(갈 수 없으면 null), 나머지는 위치와 관계없이 고정 AP */
+function placeCost(c,s,p,steps){
+  if (s.type !== "move") return s.ap;
+  if (!p) return 0;
+  const n = (steps || moveSteps(c)).get(`${p.x},${p.y}`);
+  return n === undefined ? null : s.ap * n;
+}
 const footprint = (c,s) => ["move","dash"].includes(s.type) ? c : {id:"new-cover", name:"엄폐물", ctype:"cover", w:s.coverW, h:s.coverH, x:null, y:null};
 /* 돌진 경로: 직선(옵션을 켜면 45° 대각선도)으로만, 몸 크기만큼 훑고 지나간 칸 */
 function dashPath(c,s,p){
@@ -699,17 +731,22 @@ function dashPath(c,s,p){
   const n = Math.max(Math.abs(dx), Math.abs(dy)), sx = Math.sign(dx), sy = Math.sign(dy);
   return Array.from({length:n+1}, (_,k) => ({x:c.x + sx*k, y:c.y + sy*k, w:c.w, h:c.h}));
 }
-function placementError(c,s,p){
+/* steps: 여러 자리를 연달아 확인할 때 미리 구해 둔 moveSteps 결과 */
+function placementError(c,s,p,steps){
   const err = casterError(c,s);
   if (err) return err;
   if (!p || (s.type !== "cover" && p.x === c.x && p.y === c.y)) return "격자판에서 자리를 선택하세요.";
-  const cost = placeCost(c,s,p);
+  const cost = placeCost(c,s,p,steps);
+  if (cost === null) return placeError(c, p.x, p.y) || "벽에 막혀 갈 수 없는 자리입니다.";
   if (cost > c.ap) return `AP가 부족합니다. (남은 ${c.ap} / 필요 ${cost})`;
   if (s.type === "dash") {
     const path = dashPath(c,s,p);
     if (!path) return s.diagonal ? "돌진은 직선(상하좌우·대각선)으로만 할 수 있습니다." : "돌진은 직선(상하좌우)으로만 할 수 있습니다.";
     const hit = path.map(q => placeError(c, q.x, q.y)).find(Boolean);
-    return hit ? `경로가 막혀 있습니다. (${hit})` : "";
+    if (hit) return `경로가 막혀 있습니다. (${hit})`;
+    /* 대각선 한 걸음은 가로·세로 양옆이 모두 벽이면 그 틈으로 빠져나갈 수 없다 */
+    const squeeze = path.slice(1).some((q,i) => q.x !== path[i].x && q.y !== path[i].y && wallHit({...q, x:path[i].x}) && wallHit({...q, y:path[i].y}));
+    return squeeze ? "경로가 막혀 있습니다. (벽 사이의 대각선 틈은 지나갈 수 없습니다.)" : "";
   }
   return placeError(footprint(c,s), p.x, p.y);
 }
@@ -864,7 +901,7 @@ function dashLocal(c,s,p){
 function applyPlacementLocal(c,s,p){
   if (s.type === "dash") return placementError(c,s,p) || dashLocal(c,s,p);
   const cost = placeCost(c,s,p);
-  const err = casterError(c,s) || (!p || cost > c.ap ? placementError(c,s,p) : "");
+  const err = casterError(c,s) || (!p || cost === null || cost > c.ap ? placementError(c,s,p) : "");
   if (err) return err;
   c.ap -= cost;
   const body = footprint(c,s), fail = placeError(body, p.x, p.y);
@@ -1106,6 +1143,26 @@ async function setBackground(slot, file){
 }
 async function loadBackgrounds(){
   render();   // 화면·격자판 배경 옵션은 없어졌다. 예전에 저장된 배경 파일은 더 이상 쓰지 않는다
+}
+/* ───────── 영역 이름 글꼴 파일: 배경 이미지와 같은 보관함에 두고 접속한 사람에게도 보낸다 ───────── */
+let areaFace = null;
+async function useAreaFont(blob){
+  let face = null;
+  if (blob) try { face = new FontFace("AreaCustom", await blob.arrayBuffer()); await face.load(); } catch { return false; }
+  if (areaFace) document.fonts.delete(areaFace);
+  areaFace = face; if (face) document.fonts.add(face);
+  return true;
+}
+async function setAreaFont(file){
+  if (file.size > 30*1024*1024) { toast("30MB 이하의 파일을 올려 주세요."); return false; }
+  if (!await useAreaFont(file)) { $("dlgErr").textContent = "글꼴 파일을 읽지 못했습니다."; return false; }
+  render();
+  try { await bgStore("readwrite", st => st.put(file, "areafont")); }
+  catch { toast("글꼴을 저장하지 못했습니다. 새로고침하면 사라질 수 있습니다."); }
+  return true;
+}
+async function loadAreaFont(){
+  try { const b = await bgStore("readonly", st => st.get("areafont")); if (b) await useAreaFont(b); } catch {}
 }
 /* ───────── 이미지 링크로 불러오기: 업로드한 파일과 똑같이 처리한다 ───────── */
 async function fetchImage(u){
@@ -1692,6 +1749,7 @@ function roomTab(){
       h("div",{class:"row"}, btn("내보내기", exportData), btn("불러오기", importData),
         btn("예시로 초기화", () => openDialog("예시로 초기화", [h("p",null,"지금 만든 캐릭터, 스킬, 로그, 방 설정과 배경 편집으로 배치한 이미지가 모두 지워지고 처음 상태로 돌아갑니다.")], "초기화", () => {
           S = sample(); S.room.cutSrc = {...DEFAULT_CUT}; UI.armed = {}; UI.focus = {}; UI.zoom = null; UI.picked = null; commit();
+          useAreaFont(null); bgStore("readwrite", st => st.delete("areafont")).catch(() => {});
           resetDecorMedia().then(() => { loadStanding(); for (const [k, u] of Object.entries(DEFAULT_CUT)) fetchCut(k, u); });
         }), {class:"danger"})))
   ];
@@ -1822,8 +1880,21 @@ function editChar(c, isNew){
 }
 function editCover(c, isNew){
   const f = {name:text("vName",c.name), w:num("vW",c.w,1,10), h:num("vH",c.h,1,10), ctype:select("vType", COVER_TYPES, c.ctype || "wall")};
-  openDialog(isNew?"엄폐물 추가":`${c.name} 편집`, [field("이름",f.name), field("종류",f.ctype), h("div",{class:"grid2"}, field("크기 가로",f.w), field("크기 세로",f.h))], "저장", () => {
-    const next = {name:f.name.value.trim()||"엄폐물", ...coverLook(f.ctype.value), w:int(f.w.value,c.w,1,10), h:int(f.h.value,c.h,1,10)};
+  const look = nameLook(c);
+  f.nameFont = select("vFont", Object.fromEntries(Object.entries(AREA_FONTS).map(([k,v]) => [k,v.label])), look.nameFont);
+  f.nameSize = num("vFontSize", look.nameSize, 10, 300);
+  f.nameBold = h("input",{id:"vFontBold", type:"checkbox", checked:look.nameBold});
+  const file = h("input",{id:"vFontFile", type:"file", accept:".ttf,.otf,.woff,.woff2", onchange:async e => {
+    if (e.target.files[0] && await setAreaFont(e.target.files[0])) { f.nameFont.value = "custom"; $("dlgErr").textContent = "글꼴 파일을 적용했습니다."; }
+  }});
+  const nameBox = h("div",{style:"display:flex;flex-direction:column;gap:12px"},
+    h("div",{class:"grid2"}, field("이름 글꼴",f.nameFont), field("글자 크기 (한 칸의 %, 10~300)",f.nameSize)),
+    h("label",{class:"c"}, f.nameBold, h("span",null,"이름 굵게 (볼드)")),
+    field("글꼴 파일 올리기 (ttf·otf·woff·woff2, 방 전체에서 1개)", file));
+  const syncName = () => { nameBox.style.display = f.ctype.value === "area" ? "flex" : "none"; };
+  f.ctype.onchange = syncName; syncName();
+  openDialog(isNew?"엄폐물 추가":`${c.name} 편집`, [field("이름",f.name), field("종류",f.ctype), h("div",{class:"grid2"}, field("크기 가로",f.w), field("크기 세로",f.h)), nameBox], "저장", () => {
+    const next = {name:f.name.value.trim()||"엄폐물", ...coverLook(f.ctype.value), ...nameLook({nameFont:f.nameFont.value, nameSize:f.nameSize.value || look.nameSize, nameBold:f.nameBold.checked}), w:int(f.w.value,c.w,1,10), h:int(f.h.value,c.h,1,10)};
     const seated = seat(c, next, isNew);
     if (!seated) return "그 크기로 놓을 빈자리가 없습니다.";
     Object.assign(c, seated); if (isNew) S.covers.push(c); commit();
@@ -2155,9 +2226,9 @@ function renderGridCore(){
   const shade = (x,y) => area.set(`${x},${y}`, {x,y,w:1,h:1});
   if (a && ["move","dash"].includes(a.s.type)) {
     /* 남은 AP로 옮겨 갈 수 있는 칸 */
-    const cells = new Set();
+    const cells = new Set(), steps = moveSteps(a.c);
     for (let y=0; y<=S.room.rows-a.c.h; y++) for (let x=0; x<=S.room.cols-a.c.w; x++)
-      if (!placementError(a.c,a.s,{x,y}))
+      if (!placementError(a.c,a.s,{x,y},steps))
         for (let j=0; j<a.c.h; j++) for (let i=0; i<a.c.w; i++) cells.add(`${x+i},${y+j}`);
     cells.forEach(k => shade(...k.split(",").map(Number)));
   }
@@ -2192,7 +2263,7 @@ function renderGridCore(){
       kind==="pc" && S.chars.some(o => o.side==="enemy" && o.x!==null && overlap(e,o)) && "stacked",
       f && f.id===e.id && "focus", a && a.c.id===e.id && "caster",
       a && needsTarget(a.s) && kind!=="cover" && !casterError(a.c,a.s) && !targetError(a.c,a.s,e) && "valid", hitIds && hitIds.has(e.id) && "valid"].filter(Boolean).join(" ");
-    const face = h("div",{class:"face"}, e.token ? h("img",{src:e.token,alt:""}) : kind==="cover" ? named.has(e.id) && h("span",null,e.name) : [...e.name][0] || "?");
+    const face = h("div",{class:"face"}, e.token ? h("img",{src:e.token,alt:""}) : kind==="cover" ? named.has(e.id) && h("span",{style:nameStyle(e)},e.name) : [...e.name][0] || "?");
     const el = h("div",{class:cls, tabindex:0, role:"button", "data-id":e.id, title:e.hideName ? null : `${e.name} ${sizeText(e)}`, "aria-label":`${e.name}, ${SIDE[kind]}, 가로 ${e.x+1} 세로 ${e.y+1}`,
       onkeydown:ev => tokenKey(ev, e.id)}, face,
       kind!=="cover" && h("span",{class:"nm"},e.name),
@@ -2202,7 +2273,7 @@ function renderGridCore(){
   }
   if (a && isPlacing(a.s) && a.pos) {
     const body = footprint(a.c,a.s), origin = a.s.type==="move" && a.pos.x===a.c.x && a.pos.y===a.c.y;
-    const g = h("div",{id:"preview", class:origin?"idle":placementError(a.c,a.s,a.pos)?"bad":""}, h("span",null,`AP ${placeCost(a.c,a.s,a.pos)}`));
+    const g = h("div",{id:"preview", class:origin?"idle":placementError(a.c,a.s,a.pos)?"bad":""}, h("span",null, (cost => cost === null ? "이동 불가" : `AP ${cost}`)(placeCost(a.c,a.s,a.pos))));
     place(g, a.pos.x, a.pos.y, body.w, body.h); G.append(g);
   }
   applyFx();
@@ -2257,7 +2328,7 @@ const ARROWS = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]
 const selectedCover = () => { const e = focused(); return isGM() && e && !e.side ? e : null; };
 function pasteCover(){
   const src = UI.clip, at = UI.hover || src;
-  const body = {id:uid(), name:src.name, ...coverLook(src.ctype || "wall"), w:src.w, h:src.h, requested:false, x:null, y:null};
+  const body = {id:uid(), name:src.name, ...coverLook(src.ctype || "wall"), ...nameLook(src), w:src.w, h:src.h, requested:false, x:null, y:null};
   /* 마우스가 가리키는 칸(없으면 원본 자리)에서 가장 가까운 빈자리 */
   let best = null, score = Infinity;
   for (let y=0; y<=S.room.rows-body.h; y++) for (let x=0; x<=S.room.cols-body.w; x++) {
@@ -2272,7 +2343,7 @@ function coverKey(ev){
   const c = selectedCover(), mod = (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey;
   /* 한글 입력 상태에서도 동작하도록 ev.code로 판별. 글자를 드래그해 둔 경우의 복사는 그대로 둔다 */
   if (mod && ev.code === "KeyC" && c && !String(getSelection())) {
-    UI.clip = {name:c.name, ctype:c.ctype || "wall", w:c.w, h:c.h, x:c.x, y:c.y}; toast(`${c.name}${objectParticle(c.name)} 복사했습니다.`);
+    UI.clip = {name:c.name, ctype:c.ctype || "wall", ...nameLook(c), w:c.w, h:c.h, x:c.x, y:c.y}; toast(`${c.name}${objectParticle(c.name)} 복사했습니다.`);
   } else if (mod && ev.code === "KeyV" && UI.clip) {
     if (!ev.repeat) pasteCover();
   } else if (!mod && (ev.key === "Delete" || ev.key === "Backspace") && c) {
@@ -2333,7 +2404,7 @@ function renderAction(){
   if (isPlacing(s)) {
     const cost = placeCost(c,s,pos);
     title = `${c.name} · ${s.name}`;
-    detail = [`예상 소모 AP ${cost}`, `남은 AP ${c.ap}${cost<=c.ap?` → ${c.ap-cost}`:""}`, pos && `가로 ${pos.x+1}, 세로 ${pos.y+1}`, "칸을 누르거나 방향키로 선택"];
+    detail = [`예상 소모 AP ${cost ?? "-"}`, `남은 AP ${c.ap}${cost!==null && cost<=c.ap?` → ${c.ap-cost}`:""}`, pos && `가로 ${pos.x+1}, 세로 ${pos.y+1}`, "칸을 누르거나 방향키로 선택"];
     err = placementError(c,s,pos); run = () => applyPlacement(c,s,pos);
   } else if (isArea(s) || s.type === "randMove") {
     const moving = s.type === "randMove";
@@ -2784,6 +2855,7 @@ const bgStore = (mode, run) => bgStoreRaw(mode, st => run(NET.host ? {put:(b,k) 
 async function applyFile(m){
   const k = m.k, blob = m.buf ? new Blob([m.buf], {type:m.type || "image/png"}) : null;
   if (k === "page" || k === "grid") return;   // 옛 배경 옵션: 무시
+  else if (k === "areafont") await useAreaFont(blob);
   else if (k in CUT_SLOTS) await putCutFile(k, blob);
   else if (k.startsWith("standing:")) { if (blob) holdStanding(k.slice(9), blob); else delete STAND[k.slice(9)]; }
   else if (k.startsWith("decor:")) { const id = k.slice(6); if (DECOR[id]) URL.revokeObjectURL(DECOR[id]); if (blob) DECOR[id] = URL.createObjectURL(blob); else delete DECOR[id]; }
@@ -2890,6 +2962,7 @@ function resetMedia(){
   for (const o of [BG, DECOR]) for (const k of Object.keys(o)) { if (String(o[k]).startsWith("blob:")) URL.revokeObjectURL(o[k]); delete o[k]; }
   for (const k of Object.keys(CUT_FILES)) { URL.revokeObjectURL(CUT_FILES[k].url); delete CUT_FILES[k]; }
   for (const k of Object.keys(STAND)) { URL.revokeObjectURL(STAND[k].url); delete STAND[k]; }
+  useAreaFont(null);
 }
 /* 처음 만드는 방이면 방 코드 없이 쓰던 기존 데이터(상태와 이미지)를 한 번 복사해 시작한다 */
 async function copyDb(from, to){   // 이미지 보관함을 통째로 복사
@@ -2909,7 +2982,7 @@ async function useRoom(code){
   const fresh = !localStorage.getItem(KEY), copied = await migrateLegacy();
   resetMedia(); S = load(); UI.focus = {}; UI.armed = {};
   try { const l = JSON.parse(localStorage.getItem(APP+"-rooms") || "[]"); if (!l.includes(code)) localStorage.setItem(APP+"-rooms", JSON.stringify([...l, code])); } catch {}
-  renderFresh(); loadBackgrounds(); loadCutFiles(); loadStanding(); loadDecor();
+  renderFresh(); loadBackgrounds(); loadCutFiles(); loadStanding(); loadDecor(); loadAreaFont();
   if (copied) toast("기존 테스트 데이터를 이 방으로 복사해 시작했습니다.");
   else if (fresh) seedDefaults();
 }
@@ -2991,6 +3064,7 @@ loadBackgrounds();
 loadCutFiles();
 loadStanding();
 loadDecor();
+loadAreaFont();
 startOnline();
 </script>
 </body>
