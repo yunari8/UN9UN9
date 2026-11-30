@@ -53,8 +53,8 @@ header h1{font-size:17px}
 #roundLabel{font-family:var(--mono);color:var(--accent);font-weight:600}
 #viewers{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto;align-items:center}
 #viewers span{color:var(--muted);font-size:12px;margin-right:4px}
-main{flex:1;min-height:0;display:grid;grid-template-columns:320px minmax(0,1fr) 320px;gap:8px}
-#center{grid-column:2}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:8px}
+#center{grid-column:1}
 .panel{min-width:0;min-height:0;display:flex;flex-direction:column}
 .scroll{overflow:auto;padding:12px;display:flex;flex-direction:column;gap:12px;min-height:0;flex:1}
 .scroll>*{flex-shrink:0}
@@ -125,8 +125,9 @@ dt{font-size:11px;color:var(--muted)} dd{margin:0;font-weight:700;overflow-wrap:
 .skill .aim{text-align:right;font-weight:700}
 .skill .desc,.skill .reason{word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}
 #center{overflow:hidden}
-#board{flex:1;min-height:0;overflow:auto;padding:12px;display:flex}
-#grid{position:relative;margin:auto;flex:none;background-color:var(--grid-bg);
+#board{flex:1;min-height:0;overflow:hidden;padding:0;display:flex}
+#scene{position:relative;margin:auto;flex:none}
+#grid{position:absolute;background-color:var(--grid-bg);
   background-image:var(--map,none);background-size:100% 100%;isolation:isolate;user-select:none;-webkit-user-select:none}
 #grid::before{content:"";position:absolute;inset:-6px;pointer-events:none;mix-blend-mode:screen;
   --core:rgb(254 181 48 / calc(.38 + .57*var(--fx)));--halo:rgb(255 72 0 / calc(.75*var(--fx)));--faint:rgb(255 24 0 / calc(.28*var(--fx)));
@@ -194,13 +195,25 @@ dialog[open]{display:flex;flex-direction:column}
 dialog::backdrop{background:#000c}
 .foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
 #dlgErr{color:var(--bad);margin-right:auto;align-self:center;font-size:12px}
-@media (max-width:1000px){
+/* 좁거나 세로로 긴 화면: 장면(꾸밈+격자판)을 위에 통째로 줄여 넣고, 패널은 그 아래에 놓는다 */
+@media (max-width:1180px),(max-aspect-ratio:5/4){
   html,body{height:auto}
-  #app{height:auto}
-  main{grid-template-columns:minmax(0,1fr)}
-  #center{order:-1;height:75vh}
-  #center{grid-column:1}
-  #sideBox,#sideBox.sheet{flex:none;height:70vh;min-height:0} #logBox,#sideBox.sheet~#logBox{flex:none;height:320px}
+  #app{height:auto;min-height:100%}
+  main{display:flex;flex-direction:column;flex:none}
+  #center{overflow:visible;height:auto;order:0}
+  #board{flex:none;max-height:90vh}
+  #right{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;height:62vh;min-height:420px}
+  #sideBox,#sideBox.sheet,#logBox,#sideBox.sheet~#logBox{flex:none;height:auto;min-height:0}
+  #sideBox.sheet{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-rows:auto minmax(0,1fr);column-gap:8px}
+  #sideBox.sheet .sheet-head{grid-column:1;grid-row:1}
+  #sideBox.sheet .sheet-info{grid-column:1;grid-row:2;overflow:auto;min-height:0}
+  #sideBox.sheet .skills-head{grid-column:2;grid-row:1;align-self:center;padding:0 12px}
+  #sideBox.sheet .scroll{grid-column:2;grid-row:2}
+}
+@media (max-width:760px){
+  #right{grid-template-columns:minmax(0,1fr);height:auto}
+  #sideBox,#sideBox.sheet{display:flex;height:78vh}
+  #logBox,#sideBox.sheet~#logBox{height:320px}
 }
 /* ───────── 발광·질감 효과 (세기: --fx 0~1) ───────── */
 body,header,.panel,dialog,#pop{text-shadow:0 0 1px rgb(255 48 0 / calc(.95*var(--fx))),0 0 7px rgb(255 56 0 / calc(.7*var(--fx)))}
@@ -349,7 +362,7 @@ body.editing #decor img{cursor:move;touch-action:none;outline:1px dashed #fff6}
       <div class="head">
         <div class="row"><button id="zoomOut" aria-label="축소">−</button><button id="zoomFit">맞춤</button><button id="zoomIn" aria-label="확대">＋</button></div>
       </div>
-      <div id="board"><div id="grid"></div></div>
+      <div id="board"><div id="scene"><div id="grid"></div></div></div>
       <div id="action" hidden></div>
     </section>
     <aside class="panel" id="right">
@@ -525,7 +538,7 @@ function cutPos(v){
     size:Object.fromEntries(keys.map(k => [k, int(v.size?.[k], 100, ...PART_RANGE[k])])), base:v.base.map(n => int(n, 1000, 200, 10000))};
 }
 const img = v => typeof v === "string" && (v.startsWith("data:image/") || /^https?:\/\/\S{1,1900}$/i.test(v)) ? v : "";
-/* 꾸미기 이미지와 적 체력바의 위치는 기준 화면(STAGE)의 좌표로 저장한다 */
+/* 꾸미기 이미지와 적 체력바의 위치는 기준 좌표(SCENE)로 저장한다 */
 const barPos = v => v && Number.isFinite(v.x) && Number.isFinite(v.y) ? {x:int(v.x,0,-4000,8000), y:int(v.y,0,-4000,8000)} : null;
 const decorList = v => (Array.isArray(v) ? v : []).filter(d => d && /^[\w-]+$/.test(d.id))
   .map(d => ({id:d.id, x:int(d.x,0,-8000,8000), y:int(d.y,0,-8000,8000), w:int(d.w,200,10,8000), h:int(d.h,200,10,8000),
@@ -1922,10 +1935,25 @@ function importData(){
 }
 
 /* ───────── 격자판 ───────── */
-let cell = 48;
-function fitCell(){
-  const b = $("board");
-  return Math.max(28, Math.min(72, Math.floor(Math.min((b.clientWidth-26)/S.room.cols, (b.clientHeight-26)/S.room.rows))));
+let cell = 48, SK = 1;   // SK: 장면 배율(화면 px / 기준 좌표)
+/* 장면 = 꾸미기 이미지 + 격자판. 기준 좌표(SCENE) 안에 함께 놓고 한꺼번에 키우고 줄인다.
+   격자판은 기준 좌표 (gx,gy)를 중심으로 놓이고, 칸 크기는 칸이 많을수록 작아진다 */
+const SCENE = {x:0, y:160, w:1584, h:860, gx:960, gy:602, slotW:900, slotH:800, cell:72};
+const STACK = matchMedia("(max-width:1180px), (max-aspect-ratio:5/4)");
+const cellUnit = () => Math.min(SCENE.cell, SCENE.slotW/S.room.cols, SCENE.slotH/S.room.rows);
+function sceneMetrics(){
+  const b = $("board"), bw = b.clientWidth || 1, bh = b.clientHeight || 1;
+  const fit = STACK.matches ? Math.min(bw/SCENE.w, window.innerHeight*.85/SCENE.h) : Math.min(bw/SCENE.w, bh/SCENE.h);
+  const cu = cellUnit(), px = Math.max(10, Math.round(cu*fit*(UI.zoom || 1)));
+  return {cell:px, k:px/cu};
+}
+function layoutScene(){
+  const M = sceneMetrics(); cell = M.cell; SK = M.k;
+  const sc = $("scene"), G = $("grid");
+  sc.style.width = Math.round(SCENE.w*SK)+"px"; sc.style.height = Math.round(SCENE.h*SK)+"px";
+  $("board").style.overflow = UI.zoom ? "auto" : "hidden";
+  G.style.left = Math.round((SCENE.gx - SCENE.x)*SK - S.room.cols*cell/2)+"px";
+  G.style.top = Math.round((SCENE.gy - SCENE.y)*SK - S.room.rows*cell/2)+"px";
 }
 /* ── 맞닿은 엄폐물은 하나의 모양으로 그린다. 데이터는 각각 따로 유지 ── */
 const touching = (a,b) =>
@@ -2110,11 +2138,16 @@ function drawPing(){
   return el;
 }
 function renderGrid(){
+  const pk = SK, pc = cell;
+  renderGridCore();
+  if (SK !== pk || cell !== pc) { renderDecor(); renderBars(); }   // 칸 크기가 바뀌면 꾸미기·체력바도 같은 비율로
+}
+function renderGridCore(){
   if (CUT.busy) return;
   const from = shownSpots();   // 칸 크기를 바꾸기 전에 기록
   const G = $("grid"), a = armedInfo(), f = focused();
   const hadFocus = G.contains(document.activeElement) ? document.activeElement.dataset.id : null;
-  cell = UI.zoom ?? fitCell();
+  layoutScene();
   G.style.setProperty("--cell", cell+"px"); G.style.width = S.room.cols*cell+"px"; G.style.height = S.room.rows*cell+"px";
   G.replaceChildren(); G.classList.toggle("tiny", cell < 36);
   G.classList.toggle("placing", !!a && isPlacing(a.s));
@@ -2394,10 +2427,12 @@ function placePop(){
 }
 
 /* ───────── 꾸미기 이미지와 적 체력바: 기준 화면 좌표를 지금 창에 맞춰 확대·축소 ───────── */
-const STAGE = {w:1920, h:940};
+/* 기준 좌표 → 화면 좌표. 장면의 현재 위치·배율을 따라가므로 꾸미기는 늘 격자판과 같은 비율·위치를 유지한다 */
 function stageNow(){
-  const vw = document.documentElement.clientWidth, vh = window.innerHeight, k = Math.min(vw/STAGE.w, vh/STAGE.h);
-  return {k, x:(vw - STAGE.w*k)/2, y:0};
+  const r = $("scene").getBoundingClientRect(), b = $("board").getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight;
+  const L = Math.max(r.left, b.left, 0), T = Math.max(r.top, b.top, 0), R = Math.min(r.right, b.right, vw), B = Math.min(r.bottom, b.bottom, vh);
+  $("decor").style.clipPath = `inset(${T}px ${Math.max(0, vw-R)}px ${Math.max(0, vh-B)}px ${L}px)`;   // 꾸미기는 장면 안에서만 보인다
+  return {k:SK, x:r.left - SCENE.x*SK, y:r.top - SCENE.y*SK};
 }
 /* 포인터를 따라 끌기. 시작 위치에서 움직인 거리(화면 px)를 알려준다 */
 function follow(ev, move, done){
@@ -2419,7 +2454,7 @@ function renderBars(){
   const st = stageNow(), foes = S.chars.filter(c => c.side === "enemy");
   $("bars").replaceChildren(...foes.map((c,i) => {
     if (c.x === null || (!isGM() && !S.room.showEnemy)) return null;
-    let at = c.bar || {x:240, y:150 + i*34};
+    let at = c.bar || {x:240, y:SCENE.y + 30 + i*34};
     const el = h("div",{class:"foebar" + (isGM() ? " movable" : ""), tabindex:0, "data-id":c.id, "aria-label":`${c.name} HP ${c.hp}/${c.hpMax}, AT필드 ${c.atf}/${c.atfMax}`},
       h("div",{class:"gauge", style:gaugeVars(c)}, h("i",{class:"g-hp"}), h("i",{class:"g-atf"}), h("b",null,vitalText(c))),
       h("span",{class:"tip"},c.name));
@@ -2431,8 +2466,7 @@ function renderBars(){
       const from = at;
       follow(ev, (dx,dy) => {
         /* 화면 밖으로 놓쳐 버리지 않도록 가장자리에서 멈춘다 */
-        const vw = document.documentElement.clientWidth, vh = window.innerHeight;
-        at = {x:Math.round(between(from.x + dx/st.k, -st.x/st.k, (vw - st.x)/st.k - 210)), y:Math.round(between(from.y + dy/st.k, 0, vh/st.k - 18))};
+        at = {x:Math.round(between(from.x + dx/st.k, SCENE.x, SCENE.x + SCENE.w - 210)), y:Math.round(between(from.y + dy/st.k, SCENE.y, SCENE.y + SCENE.h - 18))};
         put(at);
       }, () => { c.bar = at; commit(); });
     });
@@ -2472,7 +2506,7 @@ async function addDecor(files, src){
     try { await im.decode(); } catch { URL.revokeObjectURL(url); failed++; continue; }
     const id = uid(), nw = im.naturalWidth || 300, nh = im.naturalHeight || 300, k = Math.min(1, 600/nw, 700/nh);
     DECOR[id] = url;
-    S.room.decor.push({id, x:40 + n*30, y:80 + n*30, w:Math.max(10, Math.round(nw*k)), h:Math.max(10, Math.round(nh*k)), ...(src ? {src} : {})});
+    S.room.decor.push({id, x:SCENE.x + 40 + n*30, y:SCENE.y + 40 + n*30, w:Math.max(10, Math.round(nw*k)), h:Math.max(10, Math.round(nh*k)), ...(src ? {src} : {})});
     UI.picked = id; n++;
     try { await bgStore("readwrite", st => st.put(blob, "decor:"+id)); } catch { unsaved = true; }
   }
@@ -2682,8 +2716,8 @@ function render(){
   applyBackgrounds(); renderDecor(); renderEditbar(); renderSide(); renderGrid(); renderAction(); renderLog(); renderBars(); renderPop();
 }
 
-$("zoomIn").onclick = () => { UI.zoom = Math.min(96, cell+8); renderGrid(); };
-$("zoomOut").onclick = () => { UI.zoom = Math.max(24, cell-8); renderGrid(); };
+$("zoomIn").onclick = () => { UI.zoom = Math.min(3, (UI.zoom || 1)*1.15); renderGrid(); };   // 꾸미기와 함께 커진다
+$("zoomOut").onclick = () => { UI.zoom = Math.max(.4, (UI.zoom || 1)/1.15); renderGrid(); };
 $("zoomFit").onclick = () => { UI.zoom = null; renderGrid(); };
 $("clearLog").onclick = () => openDialog("전투 로그 비우기", [h("p",null,"기록된 로그를 모두 지웁니다.")], "비우기", () => { S.log = []; commit(); });
 $("copyLog").onclick = async () => {
@@ -2704,11 +2738,14 @@ document.addEventListener("keydown", ev => {
   if (a) delete UI.armed[viewer]; else UI.focus[viewer] = null;
   render();
 });
-new ResizeObserver(() => { if (S && !drag && UI.zoom === null && fitCell() !== cell) renderGrid(); }).observe($("board"));
+new ResizeObserver(() => { if (S && !drag && sceneMetrics().cell !== cell) renderGrid(); }).observe($("board"));
+let reposeQ = 0;   // 스크롤하면 고정 배치된 꾸미기·체력바를 장면 위치에 다시 맞춘다
+const repose = () => { if (reposeQ) return; reposeQ = requestAnimationFrame(() => { reposeQ = 0; if (S && !CUT.busy) { renderDecor(); renderBars(); } }); };
+$("board").addEventListener("scroll", repose); window.addEventListener("scroll", repose);
 
 $("board").addEventListener("scroll", placePop);
 window.addEventListener("scroll", placePop);
-window.addEventListener("resize", () => { if (!S || CUT.busy) return; $("ctx").hidden = true; renderDecor(); renderBars(); placePop(); });
+window.addEventListener("resize", () => { if (!S || CUT.busy) return; $("ctx").hidden = true; if (sceneMetrics().cell !== cell) renderGrid(); renderDecor(); renderBars(); placePop(); });
 
 /* ───────── 온라인(P2P): GM 브라우저가 방장(서버 역할), 플레이어는 같은 방 코드로 접속 ─────────
    모든 행동은 방장이 한 줄로 받아 최신 상태에서 규칙을 다시 검사한 뒤 실행하므로 동시에 눌러도 충돌하지 않는다 */
