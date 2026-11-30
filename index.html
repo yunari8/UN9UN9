@@ -2430,8 +2430,11 @@ function placePop(){
 /* 기준 좌표 → 화면 좌표. 장면의 현재 위치·배율을 따라가므로 꾸미기는 늘 격자판과 같은 비율·위치를 유지한다 */
 function stageNow(){
   const r = $("scene").getBoundingClientRect(), b = $("board").getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight;
-  const L = Math.max(r.left, b.left, 0), T = Math.max(r.top, b.top, 0), R = Math.min(r.right, b.right, vw), B = Math.min(r.bottom, b.bottom, vh);
-  $("decor").style.clipPath = `inset(${T}px ${Math.max(0, vw-R)}px ${Math.max(0, vh-B)}px ${L}px)`;   // 꾸미기는 장면 안에서만 보인다
+  /* 꾸미기는 장면 왼쪽·오른쪽·아래 가장자리에서 잘리고, 위쪽은 기준 화면의 맨 위(y=0)까지 상단 바 뒤로 이어진다.
+     확대해서 스크롤 중일 때는 격자판 영역 안에서만 보인다 */
+  const L = Math.max(r.left, b.left, 0), R = Math.min(r.right, b.right, vw), B = Math.min(r.bottom, b.bottom, vh);
+  const T = Math.max(UI.zoom ? Math.max(r.top, b.top) : r.top - SCENE.y*SK, 0);
+  $("decor").style.clipPath = `inset(${T}px ${Math.max(0, vw-R)}px ${Math.max(0, vh-B)}px ${L}px)`;
   return {k:SK, x:r.left - SCENE.x*SK, y:r.top - SCENE.y*SK};
 }
 /* 포인터를 따라 끌기. 시작 위치에서 움직인 거리(화면 px)를 알려준다 */
