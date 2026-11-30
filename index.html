@@ -418,7 +418,7 @@ body.editing #decor img{cursor:move;touch-action:none;outline:1px dashed #fff6}
     <button id="gateGo" class="primary" type="button">입장</button>
   </section>
   <p id="gateMsg" class="muted" role="status"></p>
-  <p class="muted" style="margin:0;font-size:11px">빌드 2026-11-30 · 영역 이름 볼드 옵션판</p>
+  <p class="muted" style="margin:0;font-size:11px">빌드 2026-11-30 · 베이스 초기화판 2</p>
 </div></div>
 <style>.cover-tile.zone{--ca:48%}.cover-ring{position:absolute;pointer-events:none;box-sizing:border-box;border-radius:3px;z-index:1;box-shadow:0 0 0 3px #ffb62e,inset 0 0 0 3px #ffb62e}</style>
 <style>#gate{position:fixed;inset:0;z-index:9999;background:#000e;display:grid;place-items:center}#gate[hidden],#gate [hidden]{display:none}#gate>div{background:var(--panel);border:1px solid var(--edge);padding:20px;width:min(380px,92vw);max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:12px}#gate section{display:flex;flex-direction:column;gap:10px}#gate h2{margin:0}#gate .tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}#gate .tabs button[aria-selected="true"]{font-weight:700;box-shadow:inset 0 -3px 0 #FEB530}#roomList{display:flex;flex-direction:column;gap:8px}#roomList .row{justify-content:space-between;align-items:center}#gateMsg{min-height:1.5em;margin:0}</style>
@@ -498,24 +498,53 @@ const nameLook = c => ({nameFont:Object.hasOwn(AREA_FONTS, c.nameFont) ? c.nameF
 const nameStyle = c => { const {nameFont, nameSize, nameBold} = nameLook(c), f = AREA_FONTS[nameFont]; return `--ns:${nameSize};font-family:${f.family};font-weight:${nameBold ? f.bold : f.weight};transform:scaleX(${f.squeeze || 1})`; };
 const hexColor = v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : COVER_RED;
 const PRESET = 1;   // 기본 수치를 바꾸면 올린다: 저장돼 있던 데이터에도 한 번 적용
+/* 새 방과 '예시로 초기화'의 처음 상태. 이미지는 링크로 적어 두고, 처음 쓸 때 받아 브라우저에 보관한다 */
 function sample(){
-  const raw = "https://raw.githubusercontent.com/yunari8/UN9UN9/main/img/pc/";
-  const pc = (n, name, prof, ap, x, y) => mkChar({id:"p"+n,side:"pc",name,job:n+"호기",w:1,h:1,x,y,hpMax:100,atfMax:100,mpMax:50,apMax:ap,prof,
-    standing:`${raw}pc${n}/cut.png`, profile:`${raw}pc${n}/portrait.png`, token:`${raw}pc${n}/token.png`});
+  const img = "https://raw.githubusercontent.com/yunari8/UN9UN9/main/img/", sim = img + "enemy/simulation/";
+  const pc = (n, name, prof, ap, y) => mkChar({id:"p"+n,side:"pc",name,job:n+"호기",w:1,h:1,x:0,y,hpMax:100,atfMax:100,mpMax:50,apMax:ap,prof,bar:null,
+    standing:`${img}pc/pc${n}/cut.png`, profile:`${img}pc/pc${n}/portrait.png`, token:`${img}pc/pc${n}/token.png`});
+  const foe = (id, name, job, x, y, apMax, token, bar) => mkChar({id,name,job,x,y,hpMax:50,atfMax:50,mpMax:10,apMax,prof:100,bar,
+    standing:sim+"cut.png", profile:sim+"portrait.png", token:sim+token});
+  const area = {id:"c1",name:"NERV",w:1,h:3,x:0,y:4,...coverLook("area"),nameFont:"serif",nameSize:30,nameBold:true};
+  const wall = (id, x, y, h) => ({id,name:"벽",w:1,h,x,y,...coverLook("wall")});
+  const deco = (id, x, y, w, h, path) => ({id,x,y,w,h,src:img+path});
+  /* 적 스킬: 자동 성공 */
+  const foeSkill = (id, name, jobs, note, o) => mkSkill({id,name,jobs:[jobs,"테스터"],note,judge:"auto",limited:false,...o});
   return {
     v:2, preset:PRESET, noted:true,
-    room:{name:"[CoC] 신세기의 추방자", cols:11, rows:11, diag:"two", showEnemy:true, enemyOverlap:false, round:1, panelOpacity:80, fx:70, fxGrid:70, cutin:true, cutScale:100, cutSpeed:100, cutBlur:true, standEarly:true, cutManual:false, cutPos:null, decor:[]},
+    room:{name:"베이스", cols:11, rows:11, diag:"one", showEnemy:true, enemyOverlap:false, round:1, panelOpacity:80, fx:40, fxGrid:100,
+      cutin:true, cutScale:100, cutSpeed:110, cutBlur:true, standEarly:true, cutManual:true,
+      cutPos:{stand:[0.4625,0.517989417989418], name:[0.4157023111979167,0.41585648148148147], result:[0.5640340169270833,0.5978257275132275], size:{stand:100,name:100,result:33}, base:[1920,945]},
+      cutSrc:{...DEFAULT_CUT},
+      decor:[
+        deco("p20o4xx",135,181,394,764,"enemy/simulation/profile.png"),
+        deco("5012wek",51,371,138,136,"battle/battleTitle.png"),
+        deco("jcrfgml",1437,882,128,128,"battle/battleDeco3.png"),
+        deco("5moytbo",1437,882,128,128,"battle/battleDeco3A.png"),
+        deco("kflgbyn",59,813,212,191,"battle/battleDeco1.png"),
+        deco("i7yc47o",294,956,190,39,"battle/battleDeco2.png"),
+        deco("ihwadth",129,198,157,157,"enemy/simulation/deco.png")
+      ]},
     chars:[
-      pc(1,"하나",90,3,2,6), pc(2,"둘",80,4,1,8), pc(3,"셋",70,5,4,8), pc(4,"넷",60,6,3,9),
-      mkChar({id:"e1",name:"표적",job:"대형",w:2,h:3,x:7,y:1,hpMax:150,atfMax:150,apMax:4,prof:100})
+      pc(1,"하나",90,3,2), pc(2,"둘",80,4,3), pc(3,"셋",70,5,7), pc(4,"넷",60,6,8),
+      foe("e1","목표물","튜토리얼",5,5,1,"token.png",{x:281,y:259}),
+      foe("yhhnqcg","더미 사도","테스터",10,0,99,"token2.png",{x:262,y:925})
     ],
-    covers:[{id:"c1",name:"바위",w:2,h:1,x:5,y:4,...coverLook("wall")},{id:"c2",name:"상자",w:1,h:1,x:2,y:3,...coverLook("wall")}],
+    covers:[area, wall("9nvsqwx",7,1,1), wall("924zld6",8,1,3), wall("rovmat9",8,7,3), wall("g36jjrk",7,9,1)],
     skills:[
-      ...playerSkills(),
-      withNote(mkSkill({name:"근접 타격",jobs:["소형","대형"],ap:2,range:1,power:"15+2d6"})),
-      withNote(mkSkill({name:"광선",jobs:["대형"],ap:3,range:6,power:"25+2d10"}))
+      ...playerSkills().map(s => ({...s, diagonal:true, lineRow:false})),
+      foeSkill("vbgv49c","A3","제3사도","가장 가까이 위치한 에반게리온 1D2기에게 50+5D20 피해",{ap:2,power:"50+5D20",area:"nearest",count:"1D2",shared:true}),
+      foeSkill("h3k9633","B31","제3사도","가장 가까이 위치한 에반게리온 1기에게 50+5D20 피해",{power:"50+5D20",area:"nearest",count:"1"}),
+      foeSkill("etugmvn","B32","제3사도","필드 전역의 에반게리온 기체에 50+4D10 피해",{power:"50+4D10",area:"all"}),
+      foeSkill("tryw31p","A4","제4사도","대각선을 포함한 주변 2칸 이내 에반게리온 기체 전체의 싱크로율 1D5+5 차감",{limited:true,range:2,diagonal:true,effect:"sync",power:"1D5+5",area:"all"}),
+      foeSkill("w800xhy","착륙","제4사도","1D8 다이스를 굴려 착륙 좌표 중 하나로 이동",{type:"randMove",limited:true,effect:"none",
+        spots:[[0,0],[5,2],[10,0],[2,5],[8,5],[5,8],[0,10],[10,10]].map(([x,y]) => ({x,y}))}),
+      foeSkill("cqvf949","B4","제4사도","필드 전역 에반게리온 기체의 싱크로율 1D5+5 차감",{effect:"sync",power:"1D5+5",area:"all"}),
+      foeSkill("kyqer4o","돌진","제5사도","네르프 본부를 향해 3칸 이동, 경로에 에반게리온 기체가 있다면 10의 피해",{type:"dash",limited:true,range:3,power:"10"}),
+      foeSkill("tnjco1b","A5","제5사도","가장 가까이 위치한 에반게리온 1D2기에게 60+5D20 피해",{power:"60+5D20",area:"nearest",count:"1D2"}),
+      foeSkill("fm5p3ze","B5","제5사도","자신이 위치한 가로행 전체에 60+4D10 피해",{power:"60+4D10",area:"line"})
     ],
-    log:[{kind:"sys",text:"예시 데이터로 시작했습니다."}]
+    log:[{kind:"turn",text:"1턴 시작"}]
   };
 }
 /* 저장돼 있던 데이터에 기본 수치를 적용한다. 이름·이미지·엄폐물은 그대로 두고, 남는 적은 지우지 않고 격자판에서만 뺀다 */
@@ -1748,9 +1777,9 @@ function roomTab(){
       h("p",{class:"muted",style:"margin:0"},"설정과 전투 상태는 이 브라우저에만 저장됩니다."),
       h("div",{class:"row"}, btn("내보내기", exportData), btn("불러오기", importData),
         btn("예시로 초기화", () => openDialog("예시로 초기화", [h("p",null,"지금 만든 캐릭터, 스킬, 로그, 방 설정과 배경 편집으로 배치한 이미지가 모두 지워지고 처음 상태로 돌아갑니다.")], "초기화", () => {
-          S = sample(); S.room.cutSrc = {...DEFAULT_CUT}; UI.armed = {}; UI.focus = {}; UI.zoom = null; UI.picked = null; commit();
+          S = sample(); UI.armed = {}; UI.focus = {}; UI.zoom = null; UI.picked = null; commit();
           useAreaFont(null); bgStore("readwrite", st => st.delete("areafont")).catch(() => {});
-          resetDecorMedia().then(() => { loadStanding(); for (const [k, u] of Object.entries(DEFAULT_CUT)) fetchCut(k, u); });
+          resetDecorMedia().then(() => { loadDecor(); loadStanding(); for (const [k, u] of Object.entries(DEFAULT_CUT)) fetchCut(k, u); });
         }), {class:"danger"})))
   ];
 }
